@@ -1,104 +1,21 @@
-"""Disabling a user revokes sessions and MCP tokens and blocks login."""
+"""Disabling a user revokes sessions and MCP tokens."""
 
 import uuid
-from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any
+from typing import cast
 
 import pytest
-from fastapi.responses import RedirectResponse
+from fakes import FakeRedis, SignIn
 from httpx import ASGITransport, AsyncClient
 
 from shtab_core.db import get_session_factory
 from shtab_core.dependencies import get_plugin_loader
+from shtab_core.exceptions import UnauthorizedError
 from shtab_core.main import app
 from shtab_core.mcp_auth import MCPAuth, McpStorage, get_mcp_tokens
 from shtab_core.mcp_gateway import ActiveUsers
-from shtab_core.oidc import get_oidc
 from shtab_core.sessions import SessionStore, get_sessions
-
-
-@dataclass
-class FakeOidc:
-    claims: dict[str, object] = field(
-        default_factory=lambda: {"sub": "alice", "preferred_username": "alice"}
-    )
-
-    async def authorize_redirect(self, request, redirect_uri):
-        return RedirectResponse(
-            f"https://auth.example/authorize?redirect_uri={redirect_uri}"
-        )
-
-    async def authorize_access_token(self, request):
-        return {"userinfo": self.claims}
-
-    async def load_server_metadata(self):
-        return {"end_session_endpoint": "https://auth.example/logout"}
-
-
-def seconds(ex: int | timedelta) -> int:
-    return int(ex.total_seconds()) if isinstance(ex, timedelta) else ex
-
-
-@dataclass
-class FakeRedis:
-    """The subset of redis.asyncio.Redis used by the session and token stores."""
-
-    values: dict[str, Any] = field(default_factory=dict)
-    ttls: dict[str, int] = field(default_factory=dict)
-
-    async def set(self, key, value, ex=None):
-        self.values[key] = value
-        if ex:
-            self.ttls[key] = seconds(ex)
-
-    async def get(self, key):
-        return self.values.get(key)
-
-    async def sadd(self, key, *members):
-        self.values.setdefault(key, set()).update(members)
-
-    async def smembers(self, key):
-        return set(self.values.get(key, set()))
-
-    async def srem(self, key, *members):
-        self.values.get(key, set()).difference_update(members)
-
-    async def expire(self, key, ex):
-        self.ttls[key] = seconds(ex)
-
-    async def ttl(self, key):
-        return self.ttls.get(key, -1) if key in self.values else -2
-
-    async def delete(self, *keys):
-        for key in keys:
-            self.values.pop(key, None)
-            self.ttls.pop(key, None)
-
-    def pipeline(self, transaction=True):
-        return FakePipeline(self)
-
-
-@dataclass
-class FakePipeline:
-    client: FakeRedis
-    calls: list = field(default_factory=list)
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_):
-        return None
-
-    def __getattr__(self, name):
-        def queue(*args, **kwargs):
-            self.calls.append((name, args, kwargs))
-
-        return queue
-
-    async def execute(self):
-        for name, args, kwargs in self.calls:
-            await getattr(self.client, name)(*args, **kwargs)
+from shtab_core.tokens import TokenType, issue_pair
 
 
 @pytest.fixture
@@ -106,14 +23,21 @@ def fake_redis():
     return FakeRedis()
 
 
-async def test_session_store_revokes_all_user_sessions(fake_redis):
-    store = SessionStore(fake_redis, ttl=60)
+async def test_session_store_revokes_all_user_tokens(fake_redis):
+    store = SessionStore(fake_redis)
     alice, bob = uuid.uuid4(), uuid.uuid4()
-    first, second = await store.create(alice), await store.create(alice)
-    other = await store.create(bob)
+    first, second, other = issue_pair(alice), issue_pair(alice), issue_pair(bob)
     await store.revoke_user(alice)
-    assert await store.get(first) is None and await store.get(second) is None
-    assert await store.get(other) == bob
+    for pair in (first, second):
+        for token, kind in (
+            (pair.access_token, "access"),
+            (pair.refresh_token, "refresh"),
+        ):
+            with pytest.raises(UnauthorizedError, match="revoked"):
+                await store.authenticate(token, cast(TokenType, kind))
+    assert (await store.authenticate(other.access_token, "access")).user_id == bob
+    # Tokens issued after the revocation work again.
+    assert await store.authenticate(issue_pair(alice).access_token, "access")
 
 
 async def test_token_store_lists_revokes_and_rejects_forgery(fake_redis):
@@ -137,14 +61,12 @@ async def test_token_store_lists_revokes_and_rejects_forgery(fake_redis):
 
 @pytest.fixture
 async def api(session_factory, fake_redis):
-    sessions = SessionStore(fake_redis, ttl=60)
+    sessions = SessionStore(fake_redis)
     tokens = McpStorage(fake_redis, ttl=timedelta(seconds=60))
-    oidc = FakeOidc()
     previous = app.dependency_overrides.copy()
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_sessions] = lambda: sessions
     app.dependency_overrides[get_mcp_tokens] = lambda: tokens
-    app.dependency_overrides[get_oidc] = lambda: oidc
     app.dependency_overrides[get_plugin_loader] = lambda: None
     transport = ASGITransport(app=app)
 
@@ -152,20 +74,19 @@ async def api(session_factory, fake_redis):
         AsyncClient(transport=transport, base_url="http://shtab.localhost") as admin,
         AsyncClient(transport=transport, base_url="http://shtab.localhost") as member,
     ):
-        yield admin, member, oidc, tokens
+        yield admin, member, SignIn(session_factory), tokens
 
     app.dependency_overrides.clear()
     app.dependency_overrides.update(previous)
 
 
 async def test_disabling_user_revokes_access(api):
-    admin, member, oidc, tokens = api
-    await admin.get("/api/auth/callback")
+    admin, member, sign_in, tokens = api
+    await sign_in(admin)
     await admin.post("/api/setup", json={"organization_name": "Org"})
     admin_id = (await admin.get("/api/me")).json()["user"]["id"]
 
-    oidc.claims = {"sub": "bob", "preferred_username": "bob"}
-    await member.get("/api/auth/callback")
+    await sign_in(member, "bob")
     member_id = (await member.get("/api/me")).json()["user"]["id"]
     token = (await member.post("/api/me/mcp-tokens")).json()["token"]
     assert len((await member.get("/api/me/mcp-tokens")).json()) == 1
@@ -186,22 +107,18 @@ async def test_disabling_user_revokes_access(api):
     assert (await member.get("/api/me")).status_code == 401
     assert await verifier.verify_token(token) is None
     assert await tokens.list_for(uuid.UUID(member_id)) == []
-    assert (await member.get("/api/auth/callback")).status_code == 403
-    assert (await member.get("/api/me")).status_code == 401
 
-    # Reactivation allows a new login, but revoked credentials stay revoked.
+    # Reactivation does not bring revoked credentials back.
     assert (
         await admin.patch(f"/api/users/{member_id}", json={"is_active": True})
     ).status_code == 200
     assert await verifier.verify_token(token) is None
-    assert (await member.get("/api/auth/callback")).status_code == 303
-    assert (await member.get("/api/me")).status_code == 200
+    assert (await member.get("/api/me")).status_code == 401
 
 
 async def test_token_routes_issue_list_and_revoke(api):
-    _, member, oidc, _ = api
-    oidc.claims = {"sub": "bob", "preferred_username": "bob"}
-    await member.get("/api/auth/callback")
+    _, member, sign_in, _ = api
+    await sign_in(member, "bob")
     issued = await member.post("/api/me/mcp-tokens")
     assert issued.status_code == 201
     assert issued.headers["cache-control"] == "no-store"
@@ -214,12 +131,11 @@ async def test_token_routes_issue_list_and_revoke(api):
 
 
 async def test_disabled_admin_does_not_count_as_last_admin(api):
-    admin, member, oidc, _ = api
-    await admin.get("/api/auth/callback")
+    admin, member, sign_in, _ = api
+    await sign_in(admin)
     await admin.post("/api/setup", json={"organization_name": "Org"})
     admin_id = (await admin.get("/api/me")).json()["user"]["id"]
-    oidc.claims = {"sub": "bob", "preferred_username": "bob"}
-    await member.get("/api/auth/callback")
+    await sign_in(member, "bob")
     member_id = (await member.get("/api/me")).json()["user"]["id"]
     assert (
         await admin.patch(f"/api/users/{member_id}", json={"is_admin": True})

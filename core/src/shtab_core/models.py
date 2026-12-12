@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     UniqueConstraint,
     func,
@@ -46,13 +47,19 @@ class PluginRecord(Base):
 
 
 class User(Base):
-    """User profile and roles; the account and password live in Authentik."""
+    """User profile and roles."""
 
     __tablename__ = "users"
+    # Usernames are unique regardless of case: "Banek" and "banek" are one login.
+    __table_args__ = (
+        Index("ix_users_username_lower", text("lower(username)"), unique=True),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
-    # OIDC sub: the user's permanent Authentik id
-    oidc_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    # Legacy Authentik id: kept for old accounts, empty for new ones
+    oidc_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    # Argon2id hash; empty until the user accepts an invite
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     username: Mapped[str] = mapped_column(String(150))
     email: Mapped[str | None] = mapped_column(String(254))
     name: Mapped[str] = mapped_column(String(200))

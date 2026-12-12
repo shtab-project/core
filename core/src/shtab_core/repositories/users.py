@@ -19,33 +19,26 @@ class UserRepository:
     async def get(self, user_id: uuid.UUID) -> User | None:
         return await self.session.get(User, user_id)
 
-    async def get_by_oidc_sub(self, oidc_sub: str) -> User | None:
-        query = select(User).where(User.oidc_sub == oidc_sub)
-        return await self.session.scalar(query)
-
     async def list(self) -> list[User]:
         query = select(User).order_by(User.created_at, User.id)
         users = await self.session.scalars(query)
         return list(users)
 
-    async def create(self, oidc_sub: str) -> User:
-        user = User(oidc_sub=oidc_sub)
+    async def get_by_username(self, username: str) -> User | None:
+        query = select(User).where(func.lower(User.username) == username.lower())
+        return await self.session.scalar(query)
+
+    async def create(self, username: str, name: str, email: str | None = None) -> User:
+        user = User(username=username, name=name, email=email)
         self.session.add(user)
         return user
 
-    async def update_profile(
-        self,
-        user: User,
-        *,
-        username: str,
-        name: str,
-        email: str | None,
-        last_login_at: datetime,
-    ) -> User:
-        user.username = username
-        user.name = name
-        user.email = email
-        user.last_login_at = last_login_at
+    async def set_password_hash(self, user: User, password_hash: str) -> User:
+        user.password_hash = password_hash
+        return user
+
+    async def mark_login(self, user: User, at: datetime) -> User:
+        user.last_login_at = at
         return user
 
     async def count_admins(self) -> int:

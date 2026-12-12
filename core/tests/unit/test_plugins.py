@@ -5,8 +5,15 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from shtab_core.exceptions import ConflictError, NotFoundError
-from shtab_core.manifest import Plugin, PluginFrontend, PluginMenuItem, PluginPage
+from shtab_core.manifest import (
+    Plugin,
+    PluginFrontend,
+    PluginMenuItem,
+    PluginPage,
+    PluginWidget,
+)
 from shtab_core.models import PluginRecord
+from shtab_core.routers.plugin_ui import stored_frontend
 from shtab_core.services.plugins import PluginManager
 from shtab_core.uow import UnitOfWork
 
@@ -25,6 +32,7 @@ def manifest(frontend=True):
                 menu_items=(
                     PluginMenuItem(slot="sidebar.main", title="Tasks", path="/tasks"),
                 ),
+                widgets=(PluginWidget(slot="today", element="shtab-tasks-today"),),
             )
             if frontend
             else None
@@ -52,6 +60,7 @@ async def test_register_persists_manifest_across_uow(session_factory, frontend):
             stored: dict[str, Any] = record.frontend
             assert stored["pages"] == [{"path": "/tasks", "element": "shtab-tasks"}]
             assert stored["menu_items"][0]["slot"] == "sidebar.main"
+            assert stored_frontend(record) == plugin.frontend
         else:
             assert record.frontend is None
         await manager.unregister(plugin.id)
@@ -108,3 +117,9 @@ async def test_registration_failure_rolls_back(uow, monkeypatch):
     with pytest.raises(IntegrityError):
         await PluginManager(uow, AsyncMock()).register(manifest())
     assert await uow.plugins.list_all() == []
+
+
+def test_frontend_stored_before_widgets_has_none():
+    record = PluginRecord(frontend={"entry": "frontend/index.js", "pages": []})
+    frontend = stored_frontend(record)
+    assert frontend and frontend.widgets == ()

@@ -23,7 +23,7 @@ for line in example.read_text("utf-8").splitlines():
     if not sep or line.startswith("#") or key in existing:
         continue
     if not value:
-        value = secrets.token_urlsafe(50 if key == "AUTHENTIK_SECRET_KEY" else 32)
+        value = secrets.token_urlsafe(32)
     added.append(f"{key}={value}")
 
 if not target.exists():

@@ -17,6 +17,12 @@ export type User = {
   last_login_at: string | null
 }
 
+export type Invite = {
+  user: User
+  token: string
+  url: string
+}
+
 export type Me = {
   user: User
   organization: Organization | null
@@ -35,8 +41,11 @@ export type PluginUI = {
     entry: string
     pages: { path: string; element: string }[]
     menu_items: { slot: string; title: string; path: string; order: number; icon?: string | null }[]
+    widgets: PluginWidget[]
   }
 }
+
+export type PluginWidget = { slot: string; element: string; order: number }
 
 export class ApiError extends Error {
   status: number
@@ -66,7 +75,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const detail = typeof body?.detail === 'string' ? body.detail : response.statusText
     throw new ApiError(response.status, detail)
   }
-  return response.json() as Promise<T>
+  return (response.status === 204 ? undefined : response.json()) as Promise<T>
 }
 
 export const api = {
@@ -84,12 +93,14 @@ export const api = {
   users: () => request<User[]>('/api/users'),
   updateUser: (id: string, roles: Partial<Pick<User, 'is_admin' | 'is_trusted' | 'is_active'>>) =>
     request<User>(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(roles) }),
-  logout: () => request<{ logout_url: string | null }>('/api/auth/logout', { method: 'POST' }),
-}
-
-/** Вход — это переход браузера на страницу Authentik, а не fetch. */
-export function login(next = '/') {
-  window.location.href = `/api/auth/login?next=${encodeURIComponent(next)}`
+  login: (username: string, password: string) =>
+    request<User>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  acceptInvite: (token: string, password: string) =>
+    request<User>('/api/auth/password', { method: 'POST', body: JSON.stringify({ token, password }) }),
+  createUser: (body: { username: string; name: string; email: string | null }) =>
+    request<Invite>('/api/users', { method: 'POST', body: JSON.stringify(body) }),
+  inviteUser: (id: string) => request<Invite>(`/api/users/${id}/invite`, { method: 'POST' }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
 }
 
 export function errorMessage(error: unknown) {

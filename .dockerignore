@@ -11,8 +11,6 @@
 **/dist
 core/plugins
 infra/vps
-infra/authentik/data
-infra/authentik/certs
 reports
 web
 prototypes

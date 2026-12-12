@@ -9,20 +9,9 @@ x-core: &core
     SHTAB_DATABASE_URL: postgresql+asyncpg://shtab:${SHTAB_DB_PASS:?required}@postgresql:5432/shtab
     SHTAB_REDIS_URL: redis://:${REDIS_PASS:?required}@redis:6379/0
     SHTAB_PUBLIC_URL: ${SHTAB_PUBLIC_URL:?required}
-    SHTAB_AUTH_URL: ${SHTAB_AUTH_URL:?required}
-    SHTAB_AUTH_INTERNAL_URL: http://server:9000
     SHTAB_SECRET_KEY: ${SHTAB_SECRET_KEY:?required}
-    SHTAB_OIDC_CLIENT_SECRET: ${SHTAB_OIDC_CLIENT_SECRET:?required}
   volumes:
     - plugins:/app/core/plugins
-
-x-auth: &auth
-  AUTHENTIK_POSTGRESQL__HOST: postgresql
-  AUTHENTIK_POSTGRESQL__NAME: authentik
-  AUTHENTIK_POSTGRESQL__USER: authentik
-  AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?required}
-  AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?required}
-  SHTAB_OIDC_CLIENT_SECRET: ${SHTAB_OIDC_CLIENT_SECRET:?required}
 
 services:
   postgresql:
@@ -54,41 +43,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
-    restart: unless-stopped
-
-  server:
-    image: ghcr.io/goauthentik/server:2026.8.5
-    command: server
-    environment: *auth
-    ports:
-      - "${SHTAB_BIND_ADDRESS:-0.0.0.0}:${SHTAB_AUTH_PORT:-9000}:9000"
-    depends_on:
-      postgresql:
-        condition: service_healthy
-    volumes:
-      - authentik_data:/data
-      - authentik_templates:/templates
-    shm_size: 512mb
-    restart: unless-stopped
-
-  worker:
-    image: ghcr.io/goauthentik/server:2026.8.5
-    command: worker
-    user: root
-    environment:
-      <<: *auth
-      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL:-admin@example.invalid}
-      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?required}
-      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:?required}
-    depends_on:
-      postgresql:
-        condition: service_healthy
-    volumes:
-      - authentik_data:/data
-      - authentik_templates:/templates
-      - authentik_certs:/certs
-      - ./vps/blueprints:/blueprints/shtab:ro
-    shm_size: 512mb
     restart: unless-stopped
 
   bootstrap:
@@ -135,6 +89,3 @@ volumes:
   database:
   redis:
   plugins:
-  authentik_data:
-  authentik_templates:
-  authentik_certs:

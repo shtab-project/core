@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[1]
@@ -28,18 +28,23 @@ os.environ["SHTAB_DATABASE_URL"] = os.environ.get("SHTAB_TEST_DATABASE_URL") or 
     f"postgresql+asyncpg://shtab:{_infra_env('SHTAB_DB_PASS')}@localhost:5432/shtab_test"
 )
 os.environ["SHTAB_REDIS_URL"] = f"redis://:{_infra_env('REDIS_PASS')}@localhost:6379/15"
-os.environ["SHTAB_SECRET_KEY"] = "test-secret"
+os.environ["SHTAB_SECRET_KEY"] = "test-secret-test-secret-test-secret-0123"
 os.environ["SHTAB_PUBLIC_URL"] = "http://shtab.localhost"
 
 import pytest  # noqa: E402
-from fastapi.responses import RedirectResponse  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from shtab_core.db import engine  # noqa: E402
+from shtab_core.constants import (  # noqa: E402
+    ACCESS_COOKIE,
+    REFRESH_COOKIE,
+    REFRESH_COOKIE_PATH,
+)
+from shtab_core.db import engine, get_session_factory  # noqa: E402
 from shtab_core.main import app  # noqa: E402
-from shtab_core.oidc import get_oidc  # noqa: E402
 from shtab_core.sessions import redis  # noqa: E402
+from shtab_core.tokens import issue_pair  # noqa: E402
+from shtab_core.uow import UnitOfWork  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -66,34 +71,8 @@ async def clean_state(migrated_db):
     yield
 
 
-@dataclass
-class FakeOidc:
-    """Fake Authentik: the callback returns a user with the given claims."""
-
-    claims: dict[str, object] = field(default_factory=dict)
-
-    async def authorize_redirect(self, request, redirect_uri):
-        return RedirectResponse(
-            f"http://auth.shtab.localhost/authorize?redirect_uri={redirect_uri}"
-        )
-
-    async def authorize_access_token(self, request):
-        return {"userinfo": self.claims}
-
-    async def load_server_metadata(self):
-        return {"end_session_endpoint": "http://auth.shtab.localhost/end-session/"}
-
-
 @pytest.fixture
-def oidc():
-    fake = FakeOidc()
-    app.dependency_overrides[get_oidc] = lambda: fake
-    yield fake
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def new_client(oidc):
+def new_client():
     """Client factory: each client is a separate browser with its own cookies."""
 
     @asynccontextmanager
@@ -109,16 +88,21 @@ def new_client(oidc):
 
 
 @pytest.fixture
-def login(oidc):
+def login():
+    """Stands in for login: creates the user and sets a session cookie."""
+
     async def do_login(client: AsyncClient, username: str, name: str | None = None):
-        oidc.claims = {
-            "sub": f"sub-{username}",
-            "preferred_username": username,
-            "name": name or username.title(),
-            "email": f"{username}@example.test",
-        }
-        response = await client.get("/api/auth/callback")
-        assert response.status_code == 303, response.text
-        return response
+        async with UnitOfWork(get_session_factory()) as uow, uow.transaction():
+            user = await uow.users.create(
+                username, name or username.title(), f"{username}@example.test"
+            )
+            await uow.users.mark_login(user, datetime.now(UTC))
+
+        tokens = issue_pair(user.id)
+        client.cookies.set(ACCESS_COOKIE, tokens.access_token)
+        client.cookies.set(
+            REFRESH_COOKIE, tokens.refresh_token, path=REFRESH_COOKIE_PATH
+        )
+        return user
 
     return do_login

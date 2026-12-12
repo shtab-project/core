@@ -1,23 +1,14 @@
-"""Check OIDC discovery through the same network path used by the backend."""
+"""Check that the core API and both plugins respond and plugins require login."""
 
-import asyncio
 import json
 import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-import httpx2
-
-from shtab_core.config import settings
-from shtab_core.oidc import oauth
-
 
 def main():
     for attempt in range(90):
         try:
-            metadata = asyncio.run(oauth.authentik.load_server_metadata())
-            if metadata["issuer"] != settings.oidc_issuer:
-                raise ValueError("OIDC issuer differs from the configured URL")
             with urlopen("http://127.0.0.1:8000/api/health", timeout=5) as response:
                 assert json.load(response)["status"] == "ok"
             for plugin in ("todo", "notes"):
@@ -32,14 +23,11 @@ def main():
                     raise ValueError(
                         f"{plugin}: endpoint unexpectedly allows anonymous access"
                     )
-            print("OK: API, OIDC and both plugins are connected; plugins require login")
+            print("OK: API and both plugins are connected; plugins require login")
             return
-        except (OSError, ValueError, KeyError, httpx2.HTTPError) as error:
+        except (OSError, ValueError, KeyError) as error:
             if attempt == 89:
-                raise RuntimeError(
-                    "Authentik is unreachable from the core. "
-                    "Check the VPS IP and access to the Authentik port."
-                ) from error
+                raise RuntimeError("The core API is not ready") from error
             time.sleep(2)
 
 

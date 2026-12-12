@@ -96,6 +96,32 @@ ES-модуль синхронно регистрирует элементы п�
 Установка в текущей версии рассчитана на один процесс ядра (один worker).
 Удаление записи из реестра пока не выгружает уже импортированный Python-код.
 
+## Widgets and the Today page
+
+A plugin can place Web Components on core pages through `frontend.widgets`.
+The only slot today is `today`: the "Today" page at `/today`, which is also the
+start page. The core sorts widgets by `order`, then by plugin name, and mounts each
+one in its own card. A plugin may have widgets and no pages at all.
+
+```json
+"widgets": [
+  {"slot": "today", "element": "shtab-english-today", "order": 10}
+]
+```
+
+`element` follows the same rules as for pages and is defined by the same `entry`
+module. The widget owns its data and calls its own API, like a page does.
+
+To show up in the page's "N of M done" summary, the widget dispatches
+`shtab:routine-progress` on itself whenever its state changes:
+
+```js
+this.dispatchEvent(new CustomEvent('shtab:routine-progress', { detail: { done: 2, total: 5 } }))
+```
+
+`done` and `total` are non-negative integers with `done <= total`; anything else
+removes the widget from the summary. A widget that never sends it is just not counted.
+
 ## Готовность первого плагина
 
 Пункт «Задачи» открывает интерфейс; задачу можно создать, изменить и удалить.

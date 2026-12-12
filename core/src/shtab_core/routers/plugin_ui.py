@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, TypeAdapter
 
-from shtab_core.config import paths
+from shtab_core.config import paths, settings
 from shtab_core.dependencies import CurrentUser, Plugins
 from shtab_core.exceptions import NotFoundError
 from shtab_core.manifest import PluginFrontend
@@ -38,6 +38,11 @@ def plugin_root(plugin_id: str) -> Path:
     root = (base / plugin_id).resolve()
     if root.parent != base:
         raise NotFoundError("Plugin files not found")
+    if settings.dev_plugin_sources_dir:
+        sources = settings.dev_plugin_sources_dir.resolve()
+        source = (sources / plugin_id).resolve()
+        if source.parent == sources and (source / "manifest.json").is_file():
+            return source
     return root
 
 

@@ -82,15 +82,25 @@
 .directory-table tr[data-inactive] .directory-identity { opacity: 0.55; }
 .directory-empty, .directory-error { margin: 0; padding: 18px 20px; border-top: 1px solid var(--border); }
 .directory-empty { color: var(--text-muted); }
-.directory-empty .button { margin-top: 0; }
+.directory-empty .button, .directory-tools .button, .directory-action .button, .invite-card .button, .invite-form .button { margin-top: 0; }
 .directory-error { color: var(--danger); background: var(--danger-soft); }
 
-@media (max-width: 920px) {
+.directory-action .button { min-height: 36px; padding: 6px 12px; font-size: 15px; }
+.invite-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px 16px; padding: 4px 20px 20px; }
+.invite-form .field { margin-top: 0; }
+.invite-form .error { grid-column: 1 / -1; margin: 0; }
+.invite-card { display: grid; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border); background: var(--accent-soft); }
+.invite-card p { margin: 4px 0 0; color: var(--text-muted); font-size: 16px; }
+.invite-link { display: flex; flex-wrap: wrap; gap: 8px; }
+.invite-link input { flex: 1 1 280px; min-width: 0; min-height: 47px; padding: 11px 13px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--field); color: var(--text-strong); font-family: 'JetBrains Mono Nerd', monospace; font-size: 14px; }
+
+@media (max-width: 1180px) {
+  .invite-form { grid-template-columns: 1fr; }
   .directory-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .directory-table table, .directory-table tbody { display: block; }
   .directory-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; padding: 14px; border-top: 1px solid var(--border); }
   .directory-table tr td { padding: 0; border: 0; }
-  .directory-person, .directory-activity { grid-column: 1 / -1; }
+  .directory-person, .directory-activity, .directory-action { grid-column: 1 / -1; }
   .directory-role { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .directory-role > span, .directory-activity > span { display: inline; }
 }

@@ -66,5 +66,10 @@ class ConflictError(ServiceError):
 
 
 @dataclass(eq=False)
+class TooManyRequestsError(ServiceError):
+    pass
+
+
+@dataclass(eq=False)
 class BadGatewayError(ServiceError):
     pass

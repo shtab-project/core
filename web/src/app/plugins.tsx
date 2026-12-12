@@ -9,7 +9,8 @@ type PluginState = {
 }
 
 const PluginContext = createContext<PluginState | null>(null)
-const reserved = ['/profile', '/users', '/api']
+const reserved = ['/profile', '/users', '/today', '/api', '/login', '/invite']
+const elementName = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/
 
 // Плагины дополняют интерфейс, но не подменяют маршруты ядра.
 function isPluginPath(path: string) {
@@ -23,7 +24,7 @@ function validatePlugins(plugins: PluginUI[]) {
   const routes = new Set<string>()
   return plugins.map((plugin) => {
     const pages = plugin.frontend.pages.filter((page) => {
-      if (!isPluginPath(page.path) || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(page.element)
+      if (!isPluginPath(page.path) || !elementName.test(page.element)
         || routes.has(page.path)) return false
       routes.add(page.path)
       return true
@@ -35,6 +36,8 @@ function validatePlugins(plugins: PluginUI[]) {
         pages,
         menu_items: plugin.frontend.menu_items.filter((item) =>
           pages.some((page) => page.path === item.path)),
+        // Older cores stored manifests without widgets.
+        widgets: (plugin.frontend.widgets ?? []).filter((widget) => elementName.test(widget.element)),
       },
     }
   })
@@ -86,9 +89,10 @@ export async function loadPluginModule(plugin: PluginUI, element: string) {
   if (!pending) {
     const attempt = retries.get(key) ?? 0
     if (attempt) url.searchParams.set('retry', String(attempt))
-    pending = import(/* @vite-ignore */ url.href).catch((error: unknown) => {
+    pending = import(/* @vite-ignore */ url.href).catch(async (error: unknown) => {
       modules.delete(key)
       retries.set(key, attempt + 1)
+      await api.me().catch(() => null)
       throw error
     })
     modules.set(key, pending)
@@ -97,4 +101,32 @@ export async function loadPluginModule(plugin: PluginUI, element: string) {
   if (!customElements.get(element)) {
     throw new Error(`Плагин не зарегистрировал компонент «${element}»`)
   }
+}
+
+export type PluginModuleState =
+  | { status: 'loading' }
+  | { status: 'ready' }
+  | { status: 'error'; message: string; retry: () => void }
+
+/** Loads the plugin's ES module and waits until it defines `element`. */
+export function usePluginModule(plugin: PluginUI, element: string): PluginModuleState {
+  const [state, setState] = useState<PluginModuleState>({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    setState({ status: 'loading' })
+    loadPluginModule(plugin, element).then(() => {
+      if (active) setState({ status: 'ready' })
+    }).catch((cause: unknown) => {
+      if (active) setState({
+        status: 'error',
+        message: errorMessage(cause),
+        retry: () => setAttempt((value) => value + 1),
+      })
+    })
+    return () => { active = false }
+  }, [plugin, element, attempt])
+
+  return state
 }

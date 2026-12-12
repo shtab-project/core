@@ -1,11 +1,10 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request, status
-from fastapi.responses import JSONResponse
-from starlette.middleware.sessions import SessionMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from shtab_core.config import settings
 from shtab_core.db import get_session_factory
 from shtab_core.exceptions import (
     BadGatewayError,
@@ -14,16 +13,25 @@ from shtab_core.exceptions import (
     InvalidInputError,
     NotFoundError,
     ServiceError,
+    TooManyRequestsError,
     UnauthorizedError,
 )
 from shtab_core.mcp_gateway import mount_mcp
-from shtab_core.routers import auth, mcp_tokens, plugin_ui, plugins, setup, users
+from shtab_core.routers import (
+    auth,
+    docs,
+    mcp_tokens,
+    plugin_ui,
+    plugins,
+    setup,
+    users,
+)
 from shtab_core.services.plugins import PluginLoader
 from shtab_core.uow import UnitOfWork
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
     # Same factory as HTTP requests; tests override it.
     factory_provider = application.dependency_overrides.get(
         get_session_factory, get_session_factory
@@ -41,7 +49,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
 
 
-async def service_error_handler(_: Request, exc: Exception) -> JSONResponse:
+async def service_error_handler(request: Request, exc: Exception) -> Response:
     """Registered for ServiceError; typed as Exception to match Starlette."""
     status_by_error: dict[type[Exception], int] = {
         InvalidInputError: status.HTTP_400_BAD_REQUEST,
@@ -49,10 +57,24 @@ async def service_error_handler(_: Request, exc: Exception) -> JSONResponse:
         ForbiddenError: status.HTTP_403_FORBIDDEN,
         NotFoundError: status.HTTP_404_NOT_FOUND,
         ConflictError: status.HTTP_409_CONFLICT,
+        TooManyRequestsError: status.HTTP_429_TOO_MANY_REQUESTS,
         BadGatewayError: status.HTTP_502_BAD_GATEWAY,
     }
 
     status_code = status_by_error.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR)
+    if (
+        status_code == status.HTTP_401_UNAUTHORIZED
+        and request.method == "GET"
+        and request.headers.get("sec-fetch-mode") == "navigate"
+        and not request.url.path.startswith("/api/auth/")
+    ):
+        path = request.url.path
+        if request.url.query:
+            path = f"{path}?{request.url.query}"
+        query = urlencode({"next": path})
+        return RedirectResponse(
+            f"/login?{query}", status_code=status.HTTP_303_SEE_OTHER
+        )
     return JSONResponse(status_code=status_code, content={"detail": str(exc)})
 
 
@@ -64,20 +86,13 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="Shtab Core",
         version="0.1.0",
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url=None,
+        openapi_url=None,
         redoc_url=None,
         lifespan=lifespan,
     )
-    application.add_middleware(
-        SessionMiddleware,
-        secret_key=settings.secret_key,
-        session_cookie="shtab_oidc",
-        max_age=600,
-        same_site="lax",
-        https_only=settings.secure_cookies,
-    )
     application.include_router(auth.router)
+    application.include_router(docs.router)
     application.include_router(setup.router)
     application.include_router(users.router)
     application.include_router(mcp_tokens.router)

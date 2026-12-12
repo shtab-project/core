@@ -23,12 +23,22 @@ class PluginMenuItem:
 
 
 @dataclass(frozen=True)
+class PluginWidget:
+    """A Web Component the core mounts in a slot of its own page, e.g. `today`."""
+
+    slot: str
+    element: str
+    order: int = 100
+
+
+@dataclass(frozen=True)
 class PluginFrontend:
     """The plugin's JS module and what it adds to the core UI."""
 
     entry: str
     pages: tuple[PluginPage, ...] = ()
     menu_items: tuple[PluginMenuItem, ...] = ()
+    widgets: tuple[PluginWidget, ...] = ()
 
 
 @dataclass(frozen=True)

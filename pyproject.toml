@@ -3,3 +3,8 @@ members = ["core", "core/plugins/*"]
 
 [tool.uv.sources]
 shtab-core = { workspace = true }
+
+
+
+[tool.pyright]
+reportMissingTypeStubs = 'none'

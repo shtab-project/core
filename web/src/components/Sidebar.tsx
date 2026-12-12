@@ -58,9 +58,8 @@ export function Sidebar({ open, onClose }: Props) {
   }, [onClose])
 
   async function logout() {
-    const { logout_url } = await api.logout()
-    // Завершаем сессию и в Authentik, иначе следующий «Войти» пропустит ввод пароля
-    window.location.href = logout_url ?? '/'
+    await api.logout()
+    window.location.replace('/login')
   }
 
   const className = ['sidebar', collapsed && 'collapsed', open && 'open'].filter(Boolean).join(' ')
@@ -80,6 +79,7 @@ export function Sidebar({ open, onClose }: Props) {
         </button>
       </div>
       <nav>
+        <SidebarLink to="/today" icon="today" label="Сегодня" onClick={closeMenu} />
         <PluginLinks slot="sidebar.main" onClose={closeMenu} />
       </nav>
 

@@ -10,10 +10,8 @@ from shtab_core.uow import UnitOfWork
 
 
 async def add_user(uow, sub="alice"):
-    user = await uow.users.create(sub)
-    await uow.users.update_profile(
-        user, username=sub, name=sub, email=None, last_login_at=datetime.now(UTC)
-    )
+    user = await uow.users.create(sub, sub)
+    await uow.users.mark_login(user, datetime.now(UTC))
     return user
 
 

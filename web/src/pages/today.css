@@ -1,0 +1,74 @@
+.today-page { max-width: 1100px; }
+
+.today-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-bottom: 24px;
+}
+
+.today-header .account-heading { margin-bottom: 4px; }
+
+.today-date {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+.today-date::first-letter { text-transform: uppercase; }
+
+.today-progress {
+  display: grid;
+  gap: 8px;
+  min-width: min(100%, 260px);
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.today-progress progress {
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--accent-soft);
+  appearance: none;
+}
+
+.today-progress progress::-webkit-progress-bar { background: var(--accent-soft); }
+.today-progress progress::-webkit-progress-value { background: var(--accent-solid); transition: width .3s ease; }
+.today-progress progress::-moz-progress-bar { background: var(--accent-solid); }
+
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.today-empty {
+  max-width: 560px;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.today-widget-error { color: var(--danger); }
+.today-widget-error p { margin: 6px 0 0; color: var(--text-muted); }
+.today-widget-error .button { margin-top: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .today-progress progress::-webkit-progress-value { transition: none; }
+}

@@ -4,11 +4,14 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from shtab_core.constants import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
     PLUGIN_ENTRYPOINT_MAX_LENGTH,
     PLUGIN_ID_MAX_LENGTH,
     PLUGIN_NAME_MAX_LENGTH,
     PLUGIN_URL_MAX_LENGTH,
     PLUGIN_VERSION_MAX_LENGTH,
+    USERNAME_MAX_LENGTH,
 )
 from shtab_core.manifest import Plugin, PluginFrontend
 
@@ -25,6 +28,34 @@ class UserOut(BaseModel):
     is_active: bool
     created_at: datetime
     last_login_at: datetime | None
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=USERNAME_MAX_LENGTH)
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+
+class PasswordIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+    password: str = Field(
+        min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH
+    )
+
+
+class UserCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    username: str = Field(
+        min_length=2, max_length=USERNAME_MAX_LENGTH, pattern=r"^[\w.@-]+$"
+    )
+    name: str = Field(min_length=1, max_length=200)
+    email: str | None = Field(default=None, max_length=254)
+
+
+class InviteOut(BaseModel):
+    user: UserOut
+    token: str
+    url: str
 
 
 class UserUpdate(BaseModel):
@@ -52,11 +83,6 @@ class SetupIn(BaseModel):
 class Me(BaseModel):
     user: UserOut
     organization: OrganizationOut | None
-
-
-class LogoutOut(BaseModel):
-    # Where to send the browser to end the Authentik session too
-    logout_url: str | None
 
 
 class PluginIn(BaseModel):

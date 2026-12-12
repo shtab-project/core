@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,27 +12,17 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://shtab:shtab@localhost:5432/shtab"
     redis_url: str = "redis://localhost:6379/0"
 
+    # Signs the JWT access and refresh tokens; required, no default
+    secret_key: str = Field(min_length=32)
+
     # Shtab URL as the browser sees it (no trailing /)
     public_url: str = "http://shtab.localhost"
     github_url: str = "https://github.com/shtab-project/"
+    dev_plugin_sources_dir: Path | None = None
 
     # Extra origins allowed to call MCP, besides public_url (which is always allowed).
     # From env as JSON: SHTAB_MCP_ALLOWED_URLS='["https://app.example.com"]'
     mcp_allowed_urls: list[str] = []
-
-    # The "Shtab" OIDC app in Authentik (created by a blueprint)
-    auth_url: str = "http://auth.shtab.localhost"
-    auth_internal_url: str | None = None
-    oidc_client_id: str = "shtab"
-    oidc_client_secret: str = ""
-
-    # Signs the OIDC login cookie (state/nonce)
-    secret_key: str = "my-secret-key"
-    session_ttl_seconds: int = 7 * 24 * 3600
-
-    @property
-    def oidc_issuer(self) -> str:
-        return f"{self.auth_url}/application/o/{self.oidc_client_id}/"
 
     @property
     def secure_cookies(self) -> bool:

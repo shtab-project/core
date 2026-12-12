@@ -1,30 +1,4 @@
-from shtab_core.constants import DEFAULT_NEXT
-from shtab_core.routers.auth import safe_next
-
-
-def test_safe_next_blocks_open_redirect():
-    assert safe_next("/projects/1") == "/projects/1"
-    for bad in (None, "", "https://evil.example", "//evil.example", "/\\evil.example"):
-        assert safe_next(bad) == DEFAULT_NEXT
-
-
-async def test_login_redirects_to_authentik(new_client):
-    async with new_client() as client:
-        r = await client.get("/api/auth/login", params={"next": "/projects"})
-        assert r.status_code in (302, 307)
-        assert r.headers["location"].startswith("http://auth.shtab.localhost/authorize")
-
-
-async def test_callback_sets_secure_session_cookie(new_client, login):
-    async with new_client() as client:
-        r = await login(client, "alice")
-        cookie = r.headers["set-cookie"]
-        assert (
-            "shtab_session=" in cookie
-            and "HttpOnly" in cookie
-            and "samesite=lax" in cookie.lower()
-        )
-        assert r.headers["location"] == DEFAULT_NEXT
+from shtab_core.constants import ACCESS_COOKIE, REFRESH_COOKIE
 
 
 async def test_first_setup_makes_admin(new_client, login):
@@ -58,31 +32,20 @@ async def test_first_setup_makes_admin(new_client, login):
         assert not bob_me["is_admin"] and not bob_me["is_trusted"]
 
 
-async def test_relogin_updates_profile_keeps_id(new_client, login):
-    async with new_client() as client:
-        await login(client, "alice", name="Alice")
-        first = (await client.get("/api/me")).json()["user"]
-        await login(client, "alice", name="Alice Smith")
-        second = (await client.get("/api/me")).json()["user"]
-        assert second["id"] == first["id"]
-        assert second["name"] == "Alice Smith"
-
-
 async def test_logout_kills_session(new_client, login):
     async with new_client() as client:
         await login(client, "alice")
-        stolen_cookie = client.cookies["shtab_session"]
-        r = await client.post("/api/auth/logout")
-        assert r.json()["logout_url"] == "http://auth.shtab.localhost/end-session/"
+        stolen_cookie = client.cookies[ACCESS_COOKIE]
+        assert (await client.post("/api/auth/logout")).status_code == 204
         assert (await client.get("/api/me")).status_code == 401
         # The old cookie stops working after logout (the session is gone from Redis)
-        client.cookies.set("shtab_session", stolen_cookie)
+        client.cookies.set(ACCESS_COOKIE, stolen_cookie)
         assert (await client.get("/api/me")).status_code == 401
 
 
 async def test_unknown_session_is_rejected(new_client):
     async with new_client() as client:
-        client.cookies.set("shtab_session", "forged")
+        client.cookies.set(ACCESS_COOKIE, "forged")
         assert (await client.get("/api/me")).status_code == 401
 
 
@@ -109,3 +72,40 @@ async def test_admin_manages_roles(new_client, login):
         r = await alice.patch(f"/api/users/{alice_id}", json={"is_admin": False})
         assert r.status_code == 200 and not r.json()["is_admin"]
         assert (await alice.get("/api/users")).status_code == 403
+
+
+async def test_invite_login_refresh_logout_on_real_redis(new_client, login):
+    async with new_client() as admin, new_client() as guest:
+        await login(admin, "root")
+        await admin.post("/api/setup", json={"organization_name": "Org"})
+        invite = (
+            await admin.post("/api/users", json={"username": "Bob", "name": "Bob"})
+        ).json()
+        password = {"token": invite["token"], "password": "correct horse battery"}
+        assert (
+            await guest.post("/api/auth/password", json=password)
+        ).status_code == 200
+        assert (
+            await guest.post("/api/auth/password", json=password)
+        ).status_code == 400
+
+        old_refresh = guest.cookies.get(REFRESH_COOKIE, path="/api/auth")
+        assert (await guest.post("/api/auth/refresh")).status_code == 204
+        assert (await guest.get("/api/me")).json()["user"]["username"] == "Bob"
+        async with new_client() as thief:
+            thief.cookies.set(REFRESH_COOKIE, old_refresh, path="/api/auth")
+            assert (await thief.post("/api/auth/refresh")).status_code == 401
+
+        access = guest.cookies[ACCESS_COOKIE]
+        assert (await guest.post("/api/auth/logout")).status_code == 204
+        guest.cookies.set(ACCESS_COOKIE, access)
+        assert (await guest.get("/api/me")).status_code == 401
+        assert (await guest.post("/api/auth/refresh")).status_code == 401
+
+        login_body = {"username": "bob", "password": "correct horse battery"}
+        assert (await guest.post("/api/auth/login", json=login_body)).status_code == 200
+        await admin.patch(
+            f"/api/users/{invite['user']['id']}", json={"is_active": False}
+        )
+        assert (await guest.get("/api/me")).status_code == 401
+        assert (await guest.post("/api/auth/login", json=login_body)).status_code == 403

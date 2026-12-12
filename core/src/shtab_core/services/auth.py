@@ -1,60 +1,40 @@
 import uuid
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Self
 
 from shtab_core.exceptions import ForbiddenError, InvalidInputError, UnauthorizedError
 from shtab_core.models import User
+from shtab_core.passwords import hash_password, verify_password
 from shtab_core.uow import UnitOfWork
-
-
-def _text(value: object) -> str:
-    return value if isinstance(value, str) else ""
-
-
-@dataclass(frozen=True)
-class OidcClaims:
-    """User profile from Authentik userinfo."""
-
-    sub: str
-    username: str
-    name: str
-    email: str | None = None
-
-    @classmethod
-    def from_userinfo(cls, userinfo: Mapping[str, object]) -> Self:
-        sub = _text(userinfo.get("sub"))
-        if not sub:
-            raise InvalidInputError("Authentik response has no sub")
-        username = _text(userinfo.get("preferred_username")) or sub
-        email = userinfo.get("email")
-        return cls(
-            sub=sub,
-            username=username,
-            name=_text(userinfo.get("name")) or username,
-            email=email if isinstance(email, str) else None,
-        )
 
 
 @dataclass
 class AuthService:
     uow: UnitOfWork
 
-    async def upsert_from_claims(self, claims: OidcClaims) -> User:
+    async def login(self, username: str, password: str) -> User:
+        user = await self.uow.users.get_by_username(username)
+        valid = await verify_password(user.password_hash if user else None, password)
+        if not user or not valid:
+            raise UnauthorizedError("Invalid username or password")
+        if not user.is_active:
+            raise ForbiddenError("Account disabled by an admin")
         async with self.uow.transaction():
-            user = await self.uow.users.get_by_oidc_sub(claims.sub)
-            if not user:
-                user = await self.uow.users.create(claims.sub)
-            elif not user.is_active:
-                raise ForbiddenError("Account disabled by an admin")
-            await self.uow.users.update_profile(
-                user,
-                username=claims.username,
-                name=claims.name,
-                email=claims.email,
-                last_login_at=datetime.now(UTC),
-            )
+            await self.uow.users.mark_login(user, datetime.now(UTC))
+
+        return user
+
+    async def set_password(self, user_id: uuid.UUID, password: str) -> User:
+        """Set the password after a valid invite and count it as a login."""
+        user = await self.uow.users.get(user_id)
+        if not user:
+            raise InvalidInputError("Invalid or expired invite")
+        if not user.is_active:
+            raise ForbiddenError("Account disabled by an admin")
+        password_hash = await hash_password(password)
+        async with self.uow.transaction():
+            await self.uow.users.set_password_hash(user, password_hash)
+            await self.uow.users.mark_login(user, datetime.now(UTC))
 
         return user
 

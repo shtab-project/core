@@ -12,7 +12,7 @@
 ```
               Браузер / телефон / ChatGPT / Claude
                               │
-                Nginx + Authentik (вход, OIDC)
+                          Nginx
                               │
  ┌─────────────────────────── ЯДРО ───────────────────────────┐
  │ Организация · Пользователи и роли · Проекты · Маркет · MCP │
@@ -26,14 +26,15 @@
 
 | Шаг | Что | |
 |---|---|---|
-| 1 | Локальный фундамент: Nginx, PostgreSQL, Redis, Authentik (настройка blueprint'ом) | ✅ |
-| 2 | Ядро: вход через Authentik (OIDC + PKCE), мастер первого запуска, пользователи и роли | ✅ |
+| 1 | Локальный фундамент: Nginx, PostgreSQL, Redis | ✅ |
+| 2 | Ядро: мастер первого запуска, пользователи и роли | ✅ |
 | 3 | Веб-интерфейс ядра, каталог GitHub-плагинов и MCP-шлюз | ✅ |
+| 4 | Вход по паролю вместо Authentik: JWT, приглашения, отзыв токенов | ✅ бэкенд, ⏳ форма во фронте |
 
 ## Структура
 
 ```
-infra/            Docker Compose, Authentik blueprint, генератор секретов
+infra/            Docker Compose, генератор секретов
 core/             ядро: FastAPI, SQLAlchemy, Alembic
 core/plugins/     установленные плагины (участники workspace)
 web/              фронт ядра (React)
@@ -43,6 +44,25 @@ Python-сервисы — один uv-workspace с общим `uv.lock` (кор�
 Плагины устанавливаются из каталога Shtab. Исходники находятся в отдельных репозиториях организации [shtab-project](https://github.com/shtab-project).
 
 ## Запуск локально
+
+### Native development on macOS
+
+After restoring the local PostgreSQL and Redis data, start Shtab from this repository:
+
+```bash
+./run-native.sh start
+```
+
+Open [Shtab](http://127.0.0.1:3080/). Use `./run-native.sh stop` to stop it
+or `./run-native.sh status` to inspect the launchd job. The launcher expects
+Homebrew PostgreSQL 16, Redis, the Python environment in `.venv`, and the
+frontend dependencies in `web/node_modules`.
+
+The database, Redis state, local credentials, and logs live in `data/native/`.
+The Vite server reloads core frontend changes. After changing Todo or Notes
+frontend assets in the sibling repositories, refresh the plugin page.
+
+### Docker
 
 Для VPS по IP: [установщик и инструкция](docs/VPS-INSTALL.md).
 
@@ -60,14 +80,18 @@ python infra/scripts/gen_env.py
 docker compose -f infra/docker-compose.yml up -d --build
 ```
 
-Откройте [Shtab](http://localhost:3000). Для первого запуска используйте учётку `akadmin` с паролем `AUTHENTIK_BOOTSTRAP_PASSWORD` из `infra/.env` и создайте организацию. Затем откройте «Плагины» в боковом меню.
+Откройте [Shtab](http://localhost:3000). Первую ссылку для входа выдаёт скрипт (создаёт аккаунт, если его нет):
 
-[Админка Authentik](http://auth.shtab.localhost:9000/if/admin/) · [Swagger](http://localhost:3000/api/docs).
+```bash
+docker compose -f infra/docker-compose.yml exec core .venv/bin/python core/scripts/invite.py ИМЯ
+```
+
+Откройте ссылку, задайте пароль, затем создайте организацию. Форма входа во фронте пока заглушка: логин работает через API (`POST /api/auth/login`).
+
+[Swagger](http://localhost:3000/api/docs) (только для администраторов).
 
 ## Тесты
 
 ```bash
 uv run --package shtab-core pytest --confcutdir=core/tests/unit core/tests/unit
 ```
-
-Для сквозной проверки входа на запущенном стеке используйте `uv run --package shtab-core python core/scripts/smoke_login.py`.

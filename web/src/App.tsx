@@ -1,17 +1,36 @@
-import { useCallback, useState, type ReactNode } from 'react'
-import { Outlet, useMatch } from 'react-router'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Outlet, useLocation, useMatch } from 'react-router'
 import { useMe, useSession } from './app/session.tsx'
+import { pathAfterLogin } from './app/session-fetch.ts'
 import { PluginsProvider } from './app/plugins.tsx'
 import { Icon } from './components/Icon.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
 import { ThemeToggle } from './components/ThemeToggle.tsx'
 import { Brand } from './components/Brand.tsx'
+import { InvitePage } from './pages/InvitePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import './App.css'
 
 function App() {
   const { session, reload } = useSession()
+  const invitePage = useMatch('/invite')
+  const loginPage = useMatch('/login')
+  const { search } = useLocation()
+  const signedInOnLoginPage = Boolean(loginPage) && session.kind === 'user'
+
+  useEffect(() => {
+    if (signedInOnLoginPage) window.location.replace(pathAfterLogin(search))
+  }, [search, signedInOnLoginPage])
+
+  // The invite link works for guests and for people who are already signed in.
+  if (invitePage && (session.kind === 'guest' || session.kind === 'user')) {
+    return (
+      <PublicShell>
+        <InvitePage />
+      </PublicShell>
+    )
+  }
 
   switch (session.kind) {
     case 'loading':
@@ -34,6 +53,7 @@ function App() {
         </PublicShell>
       )
     case 'user':
+      if (loginPage) return null
       if (!session.setup.initialized) {
         return (
           <PublicShell>

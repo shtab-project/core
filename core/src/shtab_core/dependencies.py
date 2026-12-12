@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from shtab_core.constants import COOKIE
+from shtab_core.constants import ACCESS_COOKIE
 from shtab_core.db import get_session_factory
 from shtab_core.exceptions import ForbiddenError
 from shtab_core.models import User
@@ -75,9 +75,9 @@ Plugins = Annotated[PluginManager, Depends(get_plugin_manager)]
 
 
 async def current_user(request: Request, auth: Auth, sessions: Sessions) -> User:
-    session_id = request.cookies.get(COOKIE)
-    user_id = await sessions.get(session_id) if session_id else None
-    return await auth.current_user(user_id)
+    token = request.cookies.get(ACCESS_COOKIE)
+    payload = await sessions.authenticate(token, "access") if token else None
+    return await auth.current_user(payload.user_id if payload else None)
 
 
 CurrentUser = Annotated[User, Depends(current_user)]

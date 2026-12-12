@@ -1,73 +1,111 @@
-"""Login via Authentik (OIDC Authorization Code) and logout."""
+"""Login by username and password, accepting an invite, token refresh, logout."""
 
-from authlib.integrations.base_client import OAuthError
 from fastapi import APIRouter, Request, Response, status
-from fastapi.responses import RedirectResponse
 
 from shtab_core.config import settings
-from shtab_core.constants import COOKIE, DEFAULT_NEXT
+from shtab_core.constants import (
+    ACCESS_COOKIE,
+    REFRESH_COOKIE,
+    REFRESH_COOKIE_PATH,
+)
 from shtab_core.dependencies import Auth
-from shtab_core.exceptions import InvalidInputError
-from shtab_core.oidc import Oidc
-from shtab_core.schemas import LogoutOut
-from shtab_core.services.auth import OidcClaims
+from shtab_core.exceptions import InvalidInputError, UnauthorizedError
+from shtab_core.invites import Invites
+from shtab_core.login_throttle import Throttle
+from shtab_core.models import User
+from shtab_core.schemas import LoginIn, PasswordIn, UserOut
 from shtab_core.sessions import Sessions
+from shtab_core.tokens import ACCESS_TTL, REFRESH_TTL, issue_pair
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-def safe_next(redirect_path: str | None) -> str:
-    """Only a relative path inside Shtab: guards against open redirects."""
-    if redirect_path and redirect_path.startswith("/"):
-        if not redirect_path.startswith(("//", "/\\")):
-            return redirect_path
-    return DEFAULT_NEXT
-
-
-@router.get("/login", summary="Start login (redirect to Authentik)")
-async def login(request: Request, oidc: Oidc, next: str | None = None):
-    """**Open it in the browser address bar**, not with the Execute button: it
-    redirects to the Authentik login page, which Swagger can't show.
-
-    `next` is the Shtab path to return to after login (e.g. `/api/docs`).
-    """
-    request.session["next"] = safe_next(next)
-    return await oidc.authorize_redirect(
-        request, f"{settings.public_url}/api/auth/callback"
-    )
-
-
-@router.get("/callback", summary="Return from Authentik", include_in_schema=False)
-async def callback(request: Request, sessions: Sessions, oidc: Oidc, auth: Auth):
-    try:
-        token = await oidc.authorize_access_token(request)
-    except OAuthError as oauth_error:
-        raise InvalidInputError(f"Login failed: {oauth_error.error}") from None
-
-    user = await auth.upsert_from_claims(
-        OidcClaims.from_userinfo(token.get("userinfo") or {})
-    )
-    session_id = await sessions.create(user.id)
-
-    response = RedirectResponse(
-        request.session.pop("next", DEFAULT_NEXT), status.HTTP_303_SEE_OTHER
-    )
+def start_session(response: Response, user: User) -> None:
+    tokens = issue_pair(user.id)
     response.set_cookie(
-        COOKIE,
-        session_id,
-        max_age=settings.session_ttl_seconds,
+        ACCESS_COOKIE,
+        tokens.access_token,
+        max_age=int(ACCESS_TTL.total_seconds()),
         httponly=True,
         samesite="lax",
         secure=settings.secure_cookies,
         path="/",
     )
-    return response
+    response.set_cookie(
+        REFRESH_COOKIE,
+        tokens.refresh_token,
+        max_age=int(REFRESH_TTL.total_seconds()),
+        httponly=True,
+        samesite="lax",
+        secure=settings.secure_cookies,
+        path=REFRESH_COOKIE_PATH,
+    )
 
 
-@router.post("/logout", response_model=LogoutOut, summary="Log out")
-async def logout(request: Request, response: Response, sessions: Sessions, oidc: Oidc):
-    if session_id := request.cookies.get(COOKIE):
-        await sessions.delete(session_id)
-    response.delete_cookie(COOKIE, path="/")
-    metadata = await oidc.load_server_metadata()
-    return LogoutOut(logout_url=metadata.get("end_session_endpoint"))
+@router.post("/login", response_model=UserOut, summary="Log in")
+async def login(body: LoginIn, response: Response, auth: Auth, throttle: Throttle):
+    """Five wrong passwords for one username lock it for 15 minutes.
+
+    Sets the access (15 minutes) and refresh (7 days) token cookies.
+    """
+    await throttle.check(body.username)
+    try:
+        user = await auth.login(body.username, body.password)
+    except UnauthorizedError:
+        await throttle.fail(body.username)
+        raise
+
+    await throttle.reset(body.username)
+    start_session(response, user)
+    return user
+
+
+@router.post(
+    "/password",
+    response_model=UserOut,
+    summary="Set the password from an invite link and log in",
+)
+async def set_password(
+    body: PasswordIn,
+    response: Response,
+    auth: Auth,
+    sessions: Sessions,
+    invites: Invites,
+):
+    """The invite works once. Old tokens of the user end: this may be a reset."""
+    user_id = await invites.consume(body.token)
+    if not user_id:
+        raise InvalidInputError("Invalid or expired invite")
+
+    user = await auth.set_password(user_id, body.password)
+    await sessions.revoke_user(user.id)
+    start_session(response, user)
+    return user
+
+
+@router.post(
+    "/refresh",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Get a new token pair from the refresh cookie (it works once)",
+)
+async def refresh(
+    request: Request, response: Response, auth: Auth, sessions: Sessions
+) -> None:
+    token = request.cookies.get(REFRESH_COOKIE)
+    if not token:
+        raise UnauthorizedError("Refresh token is required")
+
+    payload = await sessions.authenticate(token, "refresh")
+    user = await auth.current_user(payload.user_id)
+    # A refresh token works once: a stolen copy dies as soon as the owner refreshes.
+    await sessions.revoke(payload)
+    start_session(response, user)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Log out")
+async def logout(request: Request, response: Response, sessions: Sessions) -> None:
+    await sessions.logout(
+        request.cookies.get(ACCESS_COOKIE), request.cookies.get(REFRESH_COOKIE)
+    )
+    response.delete_cookie(ACCESS_COOKIE, path="/")
+    response.delete_cookie(REFRESH_COOKIE, path=REFRESH_COOKIE_PATH)

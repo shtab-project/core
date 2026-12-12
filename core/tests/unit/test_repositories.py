@@ -19,15 +19,13 @@ from shtab_core.repositories.users import UserRepository
 
 async def create_user(session, sub="alice"):
     users = UserRepository(session)
-    user = await users.create(sub)
-    await users.update_profile(
-        user, username=sub, name=sub, email=None, last_login_at=datetime.now(UTC)
-    )
+    user = await users.create(sub, sub)
+    await users.mark_login(user, datetime.now(UTC))
     await session.flush()
     return user
 
 
-async def test_user_profile_update_keeps_identity_and_roles(session):
+async def test_login_mark_keeps_identity_and_roles(session):
     users = UserRepository(session)
     user = await create_user(session)
     user_id = user.id
@@ -36,18 +34,12 @@ async def test_user_profile_update_keeps_identity_and_roles(session):
     assert await users.count_admins() == 0
     await users.update_roles(user, is_admin=True, is_trusted=True)
     await session.flush()
-    same = await users.get_by_oidc_sub("alice")
+    same = await users.get(user_id)
     assert same
-    await users.update_profile(
-        same,
-        username="new-name",
-        name="new-name",
-        email=None,
-        last_login_at=datetime.now(UTC),
-    )
+    await users.mark_login(same, datetime.now(UTC))
     await session.flush()
     assert same.id == user_id
-    assert same.name == "new-name"
+    assert same.last_login_at
     assert same.is_admin and same.is_trusted
     assert await users.count_admins() == 1
     assert await users.get(user_id) is same

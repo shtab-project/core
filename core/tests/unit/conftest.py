@@ -2,7 +2,7 @@
 
 import os
 
-os.environ.setdefault("SHTAB_SECRET_KEY", "unit-test-secret")
+os.environ.setdefault("SHTAB_SECRET_KEY", "unit-test-secret-unit-test-secret-0123")
 
 import pytest  # noqa: E402
 from sqlalchemy import event  # noqa: E402

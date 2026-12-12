@@ -1,0 +1,107 @@
+/* Screens before sign-in: one glass card in the middle */
+
+/* The page is header + this screen: the screen takes exactly the rest, so no scroll. */
+main:has(> .auth) {
+  display: grid;
+  flex: 1;
+  padding: 24px 0;
+}
+
+.auth {
+  display: grid;
+  place-items: center;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 384px);
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--text-strong) 7%, var(--surface)), var(--surface));
+  box-shadow: 0 24px 60px #0000002b;
+}
+
+@supports ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  .auth-card {
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+}
+
+.auth-mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 24px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 6px 16px #00000026;
+}
+
+.auth-mark svg { width: 22px; height: 23px; }
+
+.auth-title {
+  max-width: 100%;
+  margin: 0 0 24px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -.5px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 16px;
+}
+
+.auth-fields { display: flex; flex-direction: column; gap: 12px; }
+
+.auth-input {
+  width: 100%;
+  padding: 12px 20px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--text-strong) 8%, transparent);
+  font-size: 15px;
+  outline: none;
+}
+
+.auth-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.auth-error { margin: 0; color: var(--danger); font-size: 14px; }
+
+.auth-divider { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border); }
+
+.auth-submit {
+  display: block;
+  width: 100%;
+  padding: 12px 20px;
+  border: 1px solid var(--button-border);
+  border-radius: 999px;
+  color: var(--on-accent);
+  background: var(--accent-solid);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.auth-submit:hover { background: var(--accent-hover); }
+.auth-submit:disabled { opacity: .5; cursor: default; }
+
+.auth-note {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}

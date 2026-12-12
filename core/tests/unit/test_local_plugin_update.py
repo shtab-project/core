@@ -53,6 +53,13 @@ async def test_local_update_persists_serializable_frontend(
                         }
                     ],
                     "menu_items": [],
+                    "widgets": [
+                        {
+                            "slot": "today",
+                            "element": f"shtab-{plugin_id}-today",
+                            "order": 10,
+                        }
+                    ],
                 }
                 if frontend
                 else None,

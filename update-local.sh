@@ -4,6 +4,9 @@ main() {
 # Source layout: shtab/{core,notes,todo}; installed plugin code lives in a Docker volume.
 set -Eeuo pipefail
 umask 077
+# macOS tar otherwise adds ._* AppleDouble files (xattrs such as com.apple.provenance);
+# unpacked next to Alembic migrations they break `upgrade` with "null bytes".
+export COPYFILE_DISABLE=1
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(dirname -- "$ROOT")"
 CHECK_ONLY=0
@@ -98,7 +101,7 @@ done
 for repo in core notes todo; do git -C "$WORKSPACE/$repo" pull --ff-only; done
 compose config --quiet
 compose build core web
-compose up -d --wait --wait-timeout 300 postgresql redis server worker
+compose up -d --wait --wait-timeout 300 postgresql redis
 compose run --rm --no-deps -T core .venv/bin/python core/scripts/update_local_plugins.py --check
 # Build first; downtime starts only when the images are ready.
 compose stop core web
@@ -117,7 +120,7 @@ done
 tar -cf - -C "$STAGING" notes todo | compose run --rm --no-deps -T core sh -eu -c '
   staging=$(mktemp -d)
   trap '\''rm -rf "$staging"'\'' EXIT
-  tar -xf - -C "$staging"
+  tar -xf - -C "$staging" --exclude="._*"
   for plugin in notes todo; do
     test -f "$staging/$plugin/manifest.json"
     test -f "$staging/$plugin/pyproject.toml"

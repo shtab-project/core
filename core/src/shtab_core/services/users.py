@@ -3,6 +3,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
+
 from shtab_core.exceptions import ConflictError, NotFoundError
 from shtab_core.models import Organization, User
 from shtab_core.uow import UnitOfWork
@@ -17,6 +19,23 @@ class UserService:
 
     async def list(self) -> list[User]:
         return await self.uow.users.list()
+
+    async def get(self, user_id: uuid.UUID) -> User:
+        user = await self.uow.users.get(user_id)
+        if not user:
+            raise NotFoundError("User not found")
+        return user
+
+    async def create(self, username: str, name: str, email: str | None = None) -> User:
+        """An account without a password: it is set through an invite."""
+        try:
+            async with self.uow.transaction():
+                if await self.uow.users.get_by_username(username):
+                    raise ConflictError("Username is taken")
+                user = await self.uow.users.create(username, name, email)
+        except IntegrityError:
+            raise ConflictError("Username is taken") from None
+        return user
 
     async def update_roles(
         self,

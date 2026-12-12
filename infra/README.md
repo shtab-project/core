@@ -7,9 +7,7 @@ python infra/scripts/gen_env.py
 docker compose -f infra/docker-compose.yml up -d --build
 ```
 
-[Shtab](http://localhost:3000) · [Authentik](http://auth.shtab.localhost:9000/if/admin/).
-
-Вход администратора Authentik использует имя `akadmin` и пароль `AUTHENTIK_BOOTSTRAP_PASSWORD` из `infra/.env`. PostgreSQL, Redis и установленные плагины хранятся в томах Docker.
+[Shtab](http://localhost:3000). PostgreSQL, Redis и установленные плагины хранятся в томах Docker.
 
 ## Обновление локальной установки
 
@@ -26,7 +24,7 @@ cd /Users/admin/projects/shtab/core
 Скрипт поддерживает `docker compose` и `docker-compose`. Проверяет все три
 репозитория, выполняет `fetch` и `pull --ff-only`, собирает core/web и переносит
 исходники notes/todo в Docker-том. Выполняет миграции ядра и плагинов,
-обновляет сведения об установленных плагинах и проверяет API/OIDC.
+обновляет сведения об установленных плагинах и проверяет API.
 Изменения для других установленных плагинов он не переносит.
 
 Во время переноса приложение останавливается. Перед изменением Docker-тома
