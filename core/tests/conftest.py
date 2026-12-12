@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 CORE = Path(__file__).resolve().parents[1]
 INFRA_ENV = CORE.parent / "infra" / ".env"
@@ -27,9 +28,17 @@ def _infra_env(key: str) -> str:
 os.environ["SHTAB_DATABASE_URL"] = os.environ.get("SHTAB_TEST_DATABASE_URL") or (
     f"postgresql+asyncpg://shtab:{_infra_env('SHTAB_DB_PASS')}@localhost:5432/shtab_test"
 )
-os.environ["SHTAB_REDIS_URL"] = f"redis://:{_infra_env('REDIS_PASS')}@localhost:6379/15"
+os.environ["SHTAB_REDIS_URL"] = (
+    os.environ.get("SHTAB_TEST_REDIS_URL")
+    or f"redis://:{_infra_env('REDIS_PASS')}@localhost:6379/15"
+)
 os.environ["SHTAB_SECRET_KEY"] = "test-secret-test-secret-test-secret-0123"
 os.environ["SHTAB_PUBLIC_URL"] = "http://shtab.localhost"
+
+if urlsplit(os.environ["SHTAB_DATABASE_URL"]).path != "/shtab_test":
+    raise RuntimeError("Integration tests require a dedicated shtab_test database")
+if urlsplit(os.environ["SHTAB_REDIS_URL"]).path != "/15":
+    raise RuntimeError("Integration tests require a dedicated Redis database 15")
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

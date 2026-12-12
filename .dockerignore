@@ -17,3 +17,6 @@ prototypes
 **/direct-demo.db*
 .codex
 .claude
+
+data/
+infra/local-backups/

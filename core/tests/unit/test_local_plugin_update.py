@@ -9,12 +9,14 @@ import pytest
 
 from shtab_core.models import PluginRecord
 
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "update_local_plugins.py"
+
 
 @pytest.mark.parametrize("frontend", [True, False])
 async def test_local_update_persists_serializable_frontend(
     session_factory, monkeypatch, frontend
 ):
-    script = Path(__file__).resolve().parents[2] / "scripts" / "update_local_plugins.py"
+    script = SCRIPT
     spec = importlib.util.spec_from_file_location("local_plugin_update", script)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

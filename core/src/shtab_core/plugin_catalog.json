@@ -3,9 +3,10 @@
     "manifest": {
       "id": "todo",
       "name": "Задачи",
-      "version": "0.2.3",
+      "version": "0.4.0",
       "url": "https://github.com/shtab-project/todo.git",
       "backend_entrypoint": "shtab_todo.main:register",
+      "mcp_entrypoint": "shtab_todo.mcp:register_tools",
       "frontend": {
         "entry": "frontend/index.js",
         "pages": [
@@ -26,14 +27,14 @@
     },
     "description": "Личные и общие задачи, сроки выполнения, Kanban и список.",
     "icon": "todo",
-    "commit": "5da98eda1eebe93112caae4b79f0ae69ff63b539",
+    "commit": "24d725f2089cfe63aa11cdac7bd4e4f55affb642",
     "migration_module": "shtab_todo.migrate"
   },
   {
     "manifest": {
       "id": "notes",
       "name": "Заметки",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "url": "https://github.com/shtab-project/notes.git",
       "backend_entrypoint": "shtab_notes.main:register",
       "mcp_entrypoint": "shtab_notes.mcp:register_tools",
@@ -58,7 +59,7 @@
     },
     "description": "Личные и общие заметки с Markdown.",
     "icon": "note",
-    "commit": "aa36ae2df1b429cbbb429c8436d9315aee7b9f8f",
+    "commit": "34cfce8fd49aae71fe0723e6f752b019dfb3b16a",
     "migration_module": "shtab_notes.migrate"
   },
   {

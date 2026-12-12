@@ -109,3 +109,10 @@ async def test_invite_login_refresh_logout_on_real_redis(new_client, login):
         )
         assert (await guest.get("/api/me")).status_code == 401
         assert (await guest.post("/api/auth/login", json=login_body)).status_code == 403
+
+
+async def test_health_with_real_dependencies(new_client):
+    async with new_client() as client:
+        response = await client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "postgresql": True, "redis": True}

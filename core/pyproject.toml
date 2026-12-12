@@ -1,7 +1,7 @@
 [project]
 name = "shtab-core"
-version = "0.1.0"
-description = "Ядро Shtab: организация, пользователи, проекты, плагины"
+version = "0.2.0"
+description = "Shtab accounts, organization, plugin registry and MCP gateway"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.140",

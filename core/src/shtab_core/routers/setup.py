@@ -1,10 +1,8 @@
 """First-run wizard: name the organization; the first user becomes admin."""
 
-from fastapi import APIRouter, Request, status
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, status
 
-from shtab_core.dependencies import AdminUser, CurrentUser, Setup
+from shtab_core.dependencies import CurrentUser, Setup
 from shtab_core.schemas import OrganizationOut, SetupIn, SetupStatus
 
 router = APIRouter(prefix="/api/setup", tags=["setup"])
@@ -27,13 +25,3 @@ async def get_status(service: Setup):
 )
 async def run_setup(body: SetupIn, user: CurrentUser, service: Setup):
     return await service.setup(body.organization_name, user)
-
-
-@router.get("api/openapi.json", include_in_schema=False)
-async def openapi(_: AdminUser, request: Request) -> JSONResponse:
-    return JSONResponse(request.app.openapi())
-
-
-@router.get("/api/docs", include_in_schema=False)
-async def docs(_: AdminUser) -> HTMLResponse:
-    return get_swagger_ui_html(openapi_url="/api/openapi.json", title="Shtab API")

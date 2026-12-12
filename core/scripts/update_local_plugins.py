@@ -41,8 +41,10 @@ async def main() -> None:
             for plugin_id, record in records.items():
                 module = CATALOG[plugin_id].migration_module
                 if module:
-                    subprocess.run(
-                        [sys.executable, "-m", module, "upgrade", "head"], check=True
+                    await asyncio.to_thread(
+                        subprocess.run,
+                        [sys.executable, "-m", module, "upgrade", "head"],
+                        check=True,
                     )
                 manifest = manifests[plugin_id]
                 record.name = manifest.name

@@ -1,0 +1,60 @@
+name: Core checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: shtab_test
+          POSTGRES_USER: shtab
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U shtab -d shtab_test" --health-interval 5s --health-timeout 4s --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      SHTAB_SECRET_KEY: ephemeral-test-key-only-for-the-ci-run
+      SHTAB_TEST_DATABASE_URL: postgresql+asyncpg://shtab:ci@localhost:5432/shtab_test
+      SHTAB_TEST_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.14'
+      - run: uv sync --locked --package shtab-core
+      - name: Check Python and run isolated suites
+        run: |
+          source .venv/bin/activate
+          dirs="core/src core/tests core/migrations core/scripts infra/scripts infra/tests"
+          ruff format --check $dirs
+          ruff check $dirs
+          pyright --pythonpath "$(which python)" core/src
+          python -m pytest -q --confcutdir=core/tests/unit core/tests/unit
+          python -m pytest -q infra/tests
+          python -m pytest -q core/tests/test_core.py
+      - name: Install catalog releases and verify startup
+        run: |
+          source .venv/bin/activate
+          export SHTAB_DATABASE_URL="$SHTAB_TEST_DATABASE_URL" SHTAB_REDIS_URL="$SHTAB_TEST_REDIS_URL"
+          python core/scripts/bootstrap_plugins.py
+          python -m uvicorn shtab_core.main:app --host 127.0.0.1 --port 8000 &
+          api=$!
+          trap 'kill "$api" || true' EXIT
+          python core/scripts/check_installation.py
+      - name: Build web application
+        working-directory: web
+        run: |
+          npm ci
+          npm run build

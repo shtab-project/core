@@ -16,6 +16,7 @@ from shtab_core.exceptions import (
     TooManyRequestsError,
     UnauthorizedError,
 )
+from shtab_core.health import health
 from shtab_core.mcp_gateway import mount_mcp
 from shtab_core.routers import (
     auth,
@@ -78,14 +79,10 @@ async def service_error_handler(request: Request, exc: Exception) -> Response:
     return JSONResponse(status_code=status_code, content={"detail": str(exc)})
 
 
-async def health():
-    return {"status": "ok"}
-
-
 def create_app() -> FastAPI:
     application = FastAPI(
         title="Shtab Core",
-        version="0.1.0",
+        version="0.2.0",
         docs_url=None,
         openapi_url=None,
         redoc_url=None,
