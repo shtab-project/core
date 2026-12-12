@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fakes import SignIn, redis_stub
@@ -37,7 +37,7 @@ async def api(session_factory):
     previous = app.dependency_overrides.copy()
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_sessions] = lambda: sessions
-    plugin_loader = AsyncMock()
+    plugin_loader = AsyncMock(deactivate=Mock())
     app.dependency_overrides[get_plugin_loader] = lambda: plugin_loader
     transport = ASGITransport(app=app)
 

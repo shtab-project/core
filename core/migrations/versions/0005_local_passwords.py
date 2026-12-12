@@ -18,9 +18,10 @@ def upgrade() -> None:
         "users", sa.Column("password_hash", sa.String(length=255), nullable=True)
     )
     # New accounts have no Authentik id; old ones keep theirs.
-    op.alter_column(
-        "users", "oidc_sub", existing_type=sa.String(length=255), nullable=True
-    )
+    with op.batch_alter_table("users") as users:
+        users.alter_column(
+            "oidc_sub", existing_type=sa.String(length=255), nullable=True
+        )
     op.create_index(
         "ix_users_username_lower", "users", [sa.text("lower(username)")], unique=True
     )
@@ -31,7 +32,8 @@ def downgrade() -> None:
     op.execute(
         "UPDATE users SET oidc_sub = 'local:' || CAST(id AS TEXT) WHERE oidc_sub IS NULL"
     )
-    op.alter_column(
-        "users", "oidc_sub", existing_type=sa.String(length=255), nullable=False
-    )
+    with op.batch_alter_table("users") as users:
+        users.alter_column(
+            "oidc_sub", existing_type=sa.String(length=255), nullable=False
+        )
     op.drop_column("users", "password_hash")

@@ -1,5 +1,5 @@
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -45,12 +45,12 @@ async def test_register_persists_manifest_across_uow(session_factory, frontend):
     plugin = manifest(frontend)
 
     async with UnitOfWork(session_factory) as uow:
-        record = await PluginManager(uow, AsyncMock()).register(plugin)
+        record = await PluginManager(uow, AsyncMock(deactivate=Mock())).register(plugin)
         assert record.id == plugin.id
         assert uow.plugins.session is uow.users.session
 
     async with UnitOfWork(session_factory) as uow:
-        manager = PluginManager(uow, AsyncMock())
+        manager = PluginManager(uow, AsyncMock(deactivate=Mock()))
         record = await manager.get(plugin.id)
         assert record.version == plugin.version
         assert record.backend_entrypoint == plugin.backend_entrypoint
@@ -66,11 +66,11 @@ async def test_register_persists_manifest_across_uow(session_factory, frontend):
         await manager.unregister(plugin.id)
 
     async with UnitOfWork(session_factory) as uow:
-        assert await PluginManager(uow, AsyncMock()).list_all() == []
+        assert await PluginManager(uow, AsyncMock(deactivate=Mock())).list_all() == []
 
 
 async def test_duplicate_registration_preserves_existing_record(uow):
-    manager = PluginManager(uow, AsyncMock())
+    manager = PluginManager(uow, AsyncMock(deactivate=Mock()))
     await manager.register(manifest())
     with pytest.raises(ConflictError):
         await manager.register(manifest())
@@ -78,7 +78,7 @@ async def test_duplicate_registration_preserves_existing_record(uow):
 
 
 async def test_missing_plugin(uow):
-    manager = PluginManager(uow, AsyncMock())
+    manager = PluginManager(uow, AsyncMock(deactivate=Mock()))
     with pytest.raises(NotFoundError):
         await manager.get("missing")
     with pytest.raises(NotFoundError):
@@ -115,7 +115,7 @@ async def test_registration_failure_rolls_back(uow, monkeypatch):
 
     monkeypatch.setattr(uow.plugins.session, "commit", failed_commit)
     with pytest.raises(IntegrityError):
-        await PluginManager(uow, AsyncMock()).register(manifest())
+        await PluginManager(uow, AsyncMock(deactivate=Mock())).register(manifest())
     assert await uow.plugins.list_all() == []
 
 
