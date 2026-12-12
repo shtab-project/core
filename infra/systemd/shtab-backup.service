@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up Shtab and verify a PostgreSQL restore
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/shtab
+ExecStart=/usr/local/sbin/shtab-backup compose
+UMask=0077
+TimeoutStartSec=30min
+Nice=10

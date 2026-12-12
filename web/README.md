@@ -1,3 +1,5 @@
-# Веб-интерфейс Shtab
+# Shtab web
 
-Фронтенд ядра на Vite и React. Для локального запуска с ядром см. [инструкцию в корне](../README.md#запуск-локально).
+React, TypeScript and Vite. See the [core guide](../README.md) for the API,
+login and native launcher. Run `npm ci` followed by `npm run build` here for
+a production build. Development proxies /api and /mcp/ to port 8000.

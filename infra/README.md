@@ -55,3 +55,12 @@ Compose-проектом и его томами. Если имеется тол�
 Скрипт сохраняет архив всего тома и базу перед заменой notes/todo;
 другие установленные плагины остаются на месте. Правки внутри Docker-тома нужно
 предварительно перенести в исходные репозитории: обновление заменяет код notes/todo.
+
+## Release operations
+
+For an existing native Mac installation follow the [native guide](../README.md#native-development-on-macos).
+For scheduled backups and isolated restore checks see [recovery](../docs/BACKUPS.md).
+The Docker update script requires clean sibling checkouts tracking their upstream
+branches. A custom Compose deployment with a bind-mounted application directory
+needs its own release procedure. Preserve the active environment, plugins, Redis,
+database and TLS configuration, and verify GET /api/health after switching code.

@@ -1,288 +1,60 @@
-# Shtab — план
+# Shtab roadmap
 
-> Живой документ. Сюда попадает только то, о чём договорились.
-> ✅ — решено · 💡 — предложено, ещё обсудить · ❓ — открытый вопрос
+Updated 2026-12-12. See the [backlog](../TODO.md) for completion status.
+The [original design](https://github.com/shtab-project/core/blob/73836a6/docs/PLAN.md)
+records the earlier architecture and decisions. This document distinguishes
+what ships from proposed work.
 
-## Видение
+## Product direction
 
-План плагина для публикации видео и фоновой статистики: [VIDEO-PLUGIN-PLAN.md](VIDEO-PLUGIN-PLAN.md).
+One installation serves one organization on its own infrastructure. People
+have a private workspace and share organization-wide tasks and notes. The
+next product goal is collaboration inside projects with explicit membership.
+Plugins can expose the same operations to authorized AI clients through MCP.
 
-На будущее: [план SEO-плагина](SEO-PLUGIN-PLAN.md) — аналитика сайтов, поисковые запросы, конкуренты и статьи.
+## Current architecture
 
-Shtab — своя рабочая экосистема организации на своём сервере: **ядро** с аккаунтами,
-проектами и маркетом плагинов, а всё полезное (задачи, заметки, мессенджер, мониторинг,
-интеграции) — **плагины**, которые ставятся в проект из маркета.
-ИИ-помощник (ChatGPT Plus / Claude Pro) работает с системой через MCP.
+- Nginx serves the production React application and proxies API and MCP requests.
+  Native macOS development uses Vite. PostgreSQL stores core and plugin data.
+  Redis stores invitation state, login throttling, session revocations and MCP tokens.
+- FastAPI runs trusted plugins in one process. Each plugin owns its tables and
+  migrations and registers routes at startup. The browser loads Web Components
+  from the same origin. A missing plugin can prevent startup. Keep plugin files
+  and database backups together. See the [contract](../PLUGIN_CONTRACT.md).
+- Accounts are invitation-only. Passwords use Argon2id. HttpOnly cookies carry
+  short-lived access tokens and rotating refresh tokens. Disabling an account
+  revokes browser sessions and MCP tokens. Use HTTPS for external access.
+- Administrators manage users and installations. Trusted users and administrators
+  can edit shared notes and manage shared tasks. Authors manage their own tasks.
+  Other assignees can change status. Private scopes belong to the signed-in user.
+- Todo stores one JSON snapshot per workspace with a revision and a 5,000-task
+  limit. A concurrent edit can yield HTTP 409 even for unrelated tasks. Images
+  are separate records. Notes use individual entries and workspace revisions.
+- Today supports widget registration. The shipped Todo and Notes manifests
+  currently register pages only. Project models, repositories and services
+  exist, but project screens, scoped plugin data and membership APIs are pending.
 
-## Принятые решения
+## Delivery sequence
 
-| Тема | Решение | |
-|---|---|---|
-| Основа | Своё решение. SilverBullet не используем (однопользовательский, форк — тяжёлый) — только как источник идей | ✅ |
-| Архитектура | Ядро + плагины. Плагин — отдельный сервис, связь только по контракту | ✅ |
-| Связь | REST API ядра (плагин → ядро) + вебхуки (ядро → плагин) | ✅ |
-| Хранилище | PostgreSQL. У каждого плагина своя БД, в чужие таблицы не лезет | ✅ |
-| Авторизация | Ядро само: и «кто ты» (вход, приглашения), и «что можно» (проекты, роли). Authentik убран — интеграция стоила больше, чем давала | ✅ |
-| Фронт ядра | Vite + React | ✅ |
-| Фронт плагинов | Web Components на чистых HTML / CSS / JS | ✅ |
-| Организация | При первом запуске Shtab задаётся название организации; внутри — задачи и заметки организации, проекты, личные пространства. Одна установка = одна организация | ✅ |
-| Роли | В системе: администратор, доверенное лицо (редактирует общие заметки организации), пользователь. В проекте: владелец, участник | ✅ |
-| Регистрация | **Закрытая** (передумали, было «открытая»). В проекты — только по приглашению | ✅ |
-| HTTPS | Обязателен в проде (MCP-коннекторы, OAuth, PWA). Сертификаты Let's Encrypt выпускает и продлевает Traefik автоматически | ✅ |
-| Сервер | Хостинг: Intel i5, 8 ГБ RAM. ОС — **Linux (Ubuntu Server)** вместо macOS: Docker без виртуалки, вся память под сервисы. Базовый набор ≈ 3–4,5 ГБ | ✅ |
-| Маркет | Пока заглушка: список своих плагинов из GitHub; установка = скачать с GitHub и развернуть. Позже — сторонние | ✅ |
-| Бэкенд | Python: FastAPI, Pydantic, PostgreSQL, Redis, taskiq, Alembic, Docker | ✅ |
-| Тесты | Только на PostgreSQL, без SQLite | ✅ |
-| Репозитории | Каждый плагин — в своём репозитории. Выносим позже, пока всё в одном | ✅ |
+1. **Stabilization.** Keep published versions, catalog commits, CI and backups
+   aligned. Require a clean install, recovery check and working dependency probes
+   before rolling out updates. See [recovery](BACKUPS.md).
+2. **Everyday work.** Prioritize reliable deadlines, Today, shared refresh,
+   reminders and recovering edits. Keep user drafts intact on conflicts.
+3. **Project collaboration.** A creator owns a project and invites existing
+   accounts. Members see project content. Restricted tasks are visible to the
+   author and explicitly permitted participants. Administrative roles alone
+   should not reveal private projects. Test access through both HTTP and MCP.
+   Establish ownership transfer and retention rules before deletion features.
+4. **Extensions.** Consider [video publishing](VIDEO-PLUGIN-PLAN.md) and
+   [SEO analytics](SEO-PLUGIN-PLAN.md). These are design proposals. Other
+   candidates include search with Russian morphology, note revisions and export,
+   collaborative editing, messaging, monitoring and a Bitrix24 bridge.
 
-## Архитектура
+## Open decisions
 
-```
-                Браузер / телефон / ChatGPT / Claude
-                               │
-                            Traefik
-                               │
-┌──────────────────────────── ЯДРО ─────────────────────────────┐
-│ Организация · Аккаунты · Проекты · Приглашения                │
-│ Роли и права · Маркет плагинов · Шлюз к плагинам · MCP-шлюз   │
-└──────────┬───────────────────────────────────────▲────────────┘
-   вебхуки │ (события)                    REST API │ (плагин спрашивает)
-           ▼                                       │
-   ┌──────────────┬──────────────┬─────────────────┴──┐
-   📋 Задачи      📝 Заметки      … мессенджер, мониторинг, Bitrix-мост
-   (своя БД)      (своя БД)
-```
-
-### Ядро
-
-- **Организация.** ✅ При первом запуске Shtab создаётся организация (задаётся название).
-  В ней: задачи и заметки организации, проекты, личные пространства пользователей.
-  ✅ Одна установка Shtab = одна организация (без нескольких организаций на сервере).
-- **Аккаунты.** Регистрация закрыта; аккаунты и вход — в ядре (вход пока не реализован).
-  ✅ Роли уровня системы:
-  - **администратор** — управляет пользователями и маркетом;
-  - **доверенное лицо** — может редактировать общие заметки организации;
-  - **пользователь** — всё остальное.
-  ✅ Доверенных назначает администратор; сам администратор — доверенный по умолчанию.
-  ✅ Аккаунт выдаёт только админ — ссылкой-приглашением, пароль человек задаёт сам. В проект зовут уже существующих пользователей.
-  Позже, возможно, — настройка, чтобы приглашение в проект по email создавало аккаунт.
-  ✅ Администратор **не видит** чужие проекты и личные пространства — только те,
-  где сам участник. Он управляет пользователями и маркетом, а не чужими данными.
-- **Удаление.** ✅ Случаи редкие, поэтому без корзины — данные удаляются:
-  - плагин выключили в проекте → его данные в этом проекте удаляются;
-  - пользователя удалили → его личное пространство удаляется.
-  ❓ Что с проектами, где удалённый был владельцем.
-  Позже — возможность делать бэкапы.
-- **Личное пространство.** ✅ У каждого пользователя — своё личное пространство со
-  своими задачами и заметками (это не проект: без участников и приглашений).
-  ✅ В нём доступны все плагины, поставленные админом; пользоваться ими или нет — его дело.
-- **Проекты.** Создатель — владелец. Новый проект пустой: в нём только участники.
-- 💡 Для плагинов всё это — одно понятие **«пространство»** (`space_id`) трёх типов:
-
-  | Тип | Кто видит | Кто редактирует |
-  |---|---|---|
-  | `org` — организация | все пользователи | доверенные лица |
-  | `project` — проект | участники проекта | участники проекта |
-  | `personal` — личное | владелец | владелец |
-
-  Плагин не разбирается в правилах сам — спрашивает у ядра «может ли X читать / писать
-  в пространстве S».
-- **Приглашения.** Владелец приглашает по id, email или иначе → пользователь
-  принимает → становится участником.
-- **Маркет.** Каталог плагинов. ✅ Ставит плагины в систему только администратор.
-  ✅ Пока заглушка: список моих плагинов из GitHub; «Установить» = скачать с GitHub
-  и развернуть на сервере.
-  💡 Готовый Docker-образ собирает GitHub Actions и кладёт в GitHub Container Registry
-  (ghcr.io), маркет берёт `manifest.yaml` из репозитория и скачивает образ — собирать
-  на сервере не нужно.
-  ✅ Обновление плагина — вручную, кнопкой «Обновить» (когда в GitHub вышла новая версия).
-  💡 Развёртыванием занимается отдельный маленький сервис-установщик с доступом к Docker,
-  а не само ядро (доступ к Docker = права root на сервере).
-  ✅ Включает плагин в проекте владелец проекта — из поставленных админом.
-  ✅ Все участники проекта видят все включённые в нём плагины; ограничений участника
-  по плагинам нет (тонкие права — внутри самих плагинов).
-  Плагин — один экземпляр на всю систему, обслуживает все проекты (не дублируется
-  на пользователя).
-
-### Контракт плагина
-
-**Состав плагина:**
-```
-plugin/
-├── manifest.yaml   — имя, версия, нужные права к API ядра, подписки на события,
-│                     место в интерфейсе, инструменты для ИИ
-├── backend         — любой язык (наши — на FastAPI), своя БД
-└── frontend        — один ES-модуль с Web Component (<shtab-tasks project="…">)
-```
-
-**Каналы связи:**
-
-| Канал | Направление | Пример |
-|---|---|---|
-| REST API ядра | плагин → ядро | участники проекта; может ли user X делать Y в проекте P |
-| Вебхуки | ядро → плагин | плагин включён / выключен в проекте; участник добавлен / удалён; проект удалён |
-| Запросы пользователя | браузер → шлюз → плагин | список задач, создать задачу |
-
-💡 Плагины открываются по путям через шлюз ядра (`shtab.<домен>/plugins/<id>/…`),
-а не на своих поддоменах — хватает одного домена и одного сертификата.
-
-**Ядро даёт плагинам:**
-- проверенного пользователя в каждом запросе;
-- проверку прав и список участников проекта;
-- события жизненного цикла (вебхуки);
-- место в интерфейсе проекта (вкладка / пункт меню);
-- `shtab-ui.css` — общие стили и токены (выгружаются из темы фронта ядра);
-- `shtab-sdk.js` — `shtab.user`, `shtab.project`, `shtab.api()`, `shtab.navigate()`;
-- публикацию инструментов плагина в общий MCP;
-- *позже* — уведомления (`shtab.notify()`).
-
-**Главное правило:** плагин не трогает таблицы ядра и других плагинов — только API.
-
-💡 Предложено, обсудить детали:
-- Шлюз проверяет сессию и передаёт плагину подписанный токен (JWT) с пользователем;
-  плагин проверяет подпись ключом ядра.
-- Членство в проекте плагин кэширует; кэш сбрасывается вебхуком «участник удалён».
-- Вебхуки ядро отправляет через очередь (taskiq) с повторами до успешного ответа.
-- Сторонние плагины (в будущем) — в iframe с sandbox, свои — встраиваются напрямую.
-
-### Плагин «Задачи»
-
-- ✅ Задачи есть на всех трёх уровнях: организации, проекта, личные.
-- ✅ Задачи организации может создавать любой пользователь (в отличие от заметок
-  организации, где редактируют только доверенные).
-- ✅ Править и удалять задачи организации: администратор — любые, пользователь — только свои.
-- ✅ Два режима видимости внутри проекта:
-  - **проектная** — видят все участники проекта;
-  - **закрытая** — видят создатель и приглашённые в задачу.
-- ✅ Владелец проекта закрытые задачи участников **не видит**.
-- ✅ Позвать в задачу можно только того, у кого есть аккаунт Shtab. Нет аккаунта —
-  сначала админ выдаёт его.
-- ✅ Задача «только для себя» — закрытая без приглашённых.
-- ✅ Колонки канбана пока фиксированные (настройка колонок по проектам — позже).
-  💡 К выполнению → В работе → На проверке → Готово.
-- ✅ Поля задачи: название, описание, исполнители, срок, приоритет, теги.
-- ✅ Исполнители и приглашённые — разные роли: **исполнители** делают задачу,
-  **приглашённые** (наблюдатели) только видят закрытую задачу — например, руководитель следит.
-- ✅ Приоритет: низкий / обычный / высокий / срочный.
-- Позже: упоминания `@имя`, уведомления.
-
-### Плагин «Заметки»
-
-- ✅ Текст — Markdown, хранится в PostgreSQL (нужны быстрый поиск и совместная правка).
-- 💡 Поиск: полнотекстовый поиск Postgres с русской морфологией + `pg_trgm` (опечатки).
-- 💡 Совместная правка: Yjs (CRDT), на бэкенде — `pycrdt`.
-- 💡 История версий — таблица ревизий; экспорт в `.md` для бэкапа и Obsidian.
-- 💡 Идеи из SilverBullet: ссылки `[[…]]`, теги `#…`, запросы.
-- ✅ Три уровня:
-  - **организации** — общие для всех: просмотр у всех, редактирование только у доверенных лиц;
-  - **проекта** — у каждого проекта свои;
-  - **личные** — в личном пространстве.
-- 💡 Внутри проекта — как у задач: проектные (все участники) и закрытые (автор + приглашённые).
-
-## Окружения
-
-✅ **Сейчас всё настраиваем и разрабатываем локально.** Сервер — потом, когда будет домен.
-
-| | Локально (сейчас) | Сервер (потом) |
-|---|---|---|
-| Машина | Windows 11, 16 ГБ RAM | Ubuntu Server, i5, 8 ГБ RAM |
-| Docker | Docker Desktop (на WSL2) | Docker Engine |
-| Адреса | `shtab.localhost`, `auth.shtab.localhost` (браузер резолвит сам) | `shtab.<домен>`, `auth.shtab.<домен>` |
-| HTTPS | Не нужен (`localhost` браузер считает безопасным) | Let's Encrypt через Traefik |
-| MCP с ChatGPT / Claude | Серверы OpenAI / Anthropic до `localhost` не достучатся → проверяем через MCP Inspector / Claude Code; для коннекторов — временный туннель (Cloudflare Tunnel / ngrok) | Напрямую по HTTPS |
-
-💡 Один и тот же `docker-compose.yml` для обоих окружений; отличия — в `.env`
-и небольшом файле-надстройке для прода (HTTPS, домен).
-
-**Что нужно на локальной машине:**
-- ✅ Python 3.13, Node.js 24, git;
-- ✅ `uv` 0.12;
-- ✅ WSL2 + Docker Desktop 29 (движку выделено ~8 ГБ RAM, 12 потоков CPU);
-- ✅ Docker Hub и ghcr.io доступны — VPN для скачивания образов не нужен.
-
-## Вход
-
-Authentik убран: из всего задуманного использовался только OIDC-вход, а приглашения
-и forward-auth так и не понадобились. Вход устроен как в gonets-chat, но регистрация закрыта.
-
-- ✅ Логин и пароль (Argon2id). Вход только по логину, без учёта регистра.
-- ✅ JWT в HttpOnly-cookie: `access_token` на 15 минут и `refresh_token` на 7 дней
-  (cookie refresh уходит только на `/api/auth`). Подпись — `SHTAB_SECRET_KEY`.
-- ✅ Отзыв токенов — в Redis: выход гасит токены браузера, отключение или сброс пароля —
-  все токены пользователя. Refresh-токен работает один раз.
-- ✅ Аккаунт создаёт админ и получает одноразовую ссылку на 3 дня (`POST /api/users`);
-  человек сам задаёт пароль. Та же ссылка работает как сброс пароля.
-- ✅ Пять неверных паролей подряд блокируют логин на 15 минут.
-- Первого админа и старые аккаунты без пароля выдаёт `core/scripts/invite.py`.
-- 💡 Позже: форма входа и страница приглашения во фронте, смена пароля самим пользователем.
-
-## Стек
-
-| Слой | Выбор |
-|---|---|
-| Бэкенд ядра и наших плагинов | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2 (async), Alembic |
-| Пакеты Python | uv (workspaces: ядро и плагины в одном репозитории, один lock-файл) ✅ |
-| БД | PostgreSQL |
-| Очереди, кэш | Redis + taskiq |
-| Авторизация | Своя, в ядре |
-| Прокси | Traefik |
-| Фронт ядра | Vite + React 💡 TanStack Router, TanStack Query, shadcn/ui + Tailwind, openapi-typescript |
-| Фронт плагинов | Web Components, чистые HTML / CSS / JS |
-| ИИ | MCP-шлюз ядра → ChatGPT Plus, Claude Pro |
-| Деплой | Docker Compose на своём сервере |
-
-## Открытые вопросы
-
-- ❓ Домен — пока нет, будет куплен позже. До этого разработка на `*.localhost` (HTTPS не нужен).
-- ❓ Проверить, принимают ли коннекторы ChatGPT и Claude заданный вручную OAuth client ID
-
-## Отложено
-
-- Упоминания и уведомления (в контракте оставить место).
-- Мессенджер, мониторинг серверов, мост к Bitrix24.
-- Закрытые dev-сайты (forward-auth).
-- Сторонние плагины в маркете.
-
-## Ход реализации
-
-### ✅ Шаг 1. Локальный фундамент (2026-10-06)
-
-`infra/` — см. [infra/README.md](../infra/README.md).
-
-- Traefik, PostgreSQL 17, Redis 8, Authentik 2026.8 — в Docker на локальной машине.
-- Один PostgreSQL: отдельные БД и пользователи `authentik`, `shtab`.
-- Authentik настраивается blueprint'ом (`infra/authentik/blueprints/shtab.yaml`) — без
-  ручных кликов, одинаково локально и на сервере:
-  - регистрация только по приглашению (проверено: без приглашения — отказ);
-  - OIDC-приложение «Shtab» (redirect: `<SHTAB_PUBLIC_URL>/api/auth/callback`).
-- Секреты — в `infra/.env` (генерирует `infra/scripts/gen_env.py`, в git не попадает).
-
-Заметка: одноразовое приглашение Authentik сгорает при открытии ссылки, а не по
-завершении регистрации — учесть, когда ядро будет создавать приглашения.
-
-### ✅ Шаг 2. Ядро: вход, организация, пользователи (2026-10-06)
-
-`services/core/` — см. [services/core/README.md](../services/core/README.md).
-
-- FastAPI в Docker за Traefik: `http://shtab.localhost/api/…`, Swagger — `/api/docs`.
-- Вход через Authentik: OIDC Authorization Code + PKCE. Сессия ядра — cookie
-  (HttpOnly, SameSite=Lax) + Redis, выход удаляет сессию.
-- Мастер первого запуска: `POST /api/setup` — название организации; вызвавший становится
-  администратором и доверенным лицом. Повторно — нельзя.
-- Роли в ядре: `is_admin`, `is_trusted`; админ управляет ими, последнего админа снять нельзя.
-- Миграции Alembic (сгенерированы на PostgreSQL), применяются при старте контейнера.
-- uv-workspace в корне репозитория (`services/*`), общий `uv.lock`.
-- Проверено: 8 тестов на PostgreSQL + Redis; сквозной вход через настоящий Authentik
-  (`scripts/smoke_login.py`).
-- Режим разработки: код монтируется в контейнер и перезагружается на лету.
-
-Попутно найдено и исправлено:
-- В Authentik 2026 у OIDC-провайдера нужно явно разрешить способы входа (`grant_types`) —
-  добавлено в blueprint: только `authorization_code` и `refresh_token`.
-- Внутри Docker `*.localhost` указывает на сам контейнер — Traefik получил сетевые
-  псевдонимы, ядро ходит в Authentik по тому же адресу, что и браузер.
-- Python на Windows не резолвит `*.localhost` — поэтому ядро запускаем в Docker.
-
-### Шаг 3 (предложено). Веб-интерфейс
-
-Vite + React: вход, мастер первого запуска, профиль, управление пользователями (админ).
+- Choose an off-host backup destination, encryption key management and recovery targets.
+- Decide how to coordinate plugin upgrades across workers before horizontal scaling.
+- Evaluate separate services and isolated origins before supporting untrusted code.
+- Decide on OAuth client support, external connectors and background job infrastructure.
+- Agree on project visibility, archive policy and migration rollback criteria.

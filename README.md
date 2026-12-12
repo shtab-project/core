@@ -1,97 +1,81 @@
 # Shtab
 
-Коротко: [контракт плагина](PLUGIN_CONTRACT.md) · [ближайшие задачи](TODO.md).
+Shtab is a self-hosted workspace for one organization. The core provides
+accounts, invitations, roles, a plugin catalog, the React shell and the MCP
+gateway. [Todo](https://github.com/shtab-project/todo) and
+[Notes](https://github.com/shtab-project/notes) provide private and shared data.
+Project membership has a storage model only. There is no project UI or API yet.
 
-Своя рабочая экосистема организации на своём сервере. **Ядро** хранит организацию,
-аккаунты, проекты и маркет плагинов. Всё остальное — **плагины**, которые ставятся
-из маркета: задачи, заметки, позже мессенджер, мониторинг и интеграции.
-ИИ-помощник (ChatGPT / Claude) работает с системой через MCP.
+[Roadmap](docs/PLAN.md) · [Tasks](TODO.md) · [Plugin contract](PLUGIN_CONTRACT.md) ·
+[Operations](infra/README.md) · [Recovery](docs/BACKUPS.md)
 
-Подробно об архитектуре и принятых решениях — в [docs/PLAN.md](docs/PLAN.md).
+## Release 0.2.0
 
-```
-              Браузер / телефон / ChatGPT / Claude
-                              │
-                          Nginx
-                              │
- ┌─────────────────────────── ЯДРО ───────────────────────────┐
- │ Организация · Пользователи и роли · Проекты · Маркет · MCP │
- └────────┬────────────────────────────────────────▲──────────┘
-  вебхуки │                                REST API │
-          ▼                                         │
-     📋 Задачи        📝 Заметки        … другие плагины (у каждого своя БД)
-```
+| Component | Version | Latest migration |
+| --- | --- | --- |
+| Core | 0.2.0 | 0005 |
+| Todo | 0.4.0 | todo_0003 |
+| Notes | 0.1.5 | notes_0002 |
 
-## Состояние
+Use the [catalog](core/src/shtab_core/plugin_catalog.json) for exact tags
+and commits. Catalog installation checks the pinned commit and manifest.
+Installed versions stay in place until explicitly updated. Only install
+trusted plugins. They execute Python in the API process and JS on its origin.
 
-| Шаг | Что | |
-|---|---|---|
-| 1 | Локальный фундамент: Nginx, PostgreSQL, Redis | ✅ |
-| 2 | Ядро: мастер первого запуска, пользователи и роли | ✅ |
-| 3 | Веб-интерфейс ядра, каталог GitHub-плагинов и MCP-шлюз | ✅ |
-| 4 | Вход по паролю вместо Authentik: JWT, приглашения, отзыв токенов | ✅ бэкенд, ⏳ форма во фронте |
+## Local Docker
 
-## Структура
+From the repository root with Docker Compose v2 and Python installed, run
 
-```
-infra/            Docker Compose, генератор секретов
-core/             ядро: FastAPI, SQLAlchemy, Alembic
-core/plugins/     установленные плагины (участники workspace)
-web/              фронт ядра (React)
-```
-
-Python-сервисы — один uv-workspace с общим `uv.lock` (корневой `pyproject.toml`).
-Плагины устанавливаются из каталога Shtab. Исходники находятся в отдельных репозиториях организации [shtab-project](https://github.com/shtab-project).
-
-## Запуск локально
-
-### Native development on macOS
-
-After restoring the local PostgreSQL and Redis data, start Shtab from this repository:
-
-```bash
-./run-native.sh start
-```
-
-Open [Shtab](http://127.0.0.1:3080/). Use `./run-native.sh stop` to stop it
-or `./run-native.sh status` to inspect the launchd job. The launcher expects
-Homebrew PostgreSQL 16, Redis, the Python environment in `.venv`, and the
-frontend dependencies in `web/node_modules`.
-
-The database, Redis state, local credentials, and logs live in `data/native/`.
-The Vite server reloads core frontend changes. After changing Todo or Notes
-frontend assets in the sibling repositories, refresh the plugin page.
-
-### Docker
-
-Для VPS по IP: [установщик и инструкция](docs/VPS-INSTALL.md).
-
-Нужны Docker Desktop (WSL2) и [uv](https://docs.astral.sh/uv/).
-
-Сгенерировать `infra/.env` со случайными секретами:
-
-```bash
-python infra/scripts/gen_env.py
-```
-
-Запустить сервисы из корня репозитория:
-
-```bash
+```sh
+python3 infra/scripts/gen_env.py
 docker compose -f infra/docker-compose.yml up -d --build
+docker compose -f infra/docker-compose.yml exec core .venv/bin/python core/scripts/invite.py USERNAME
 ```
 
-Откройте [Shtab](http://localhost:3000). Первую ссылку для входа выдаёт скрипт (создаёт аккаунт, если его нет):
+Open the one-time link privately. Set a password and name the organization.
+The first user to complete setup becomes an administrator. Open
+[the workspace](http://localhost:3000) and install Tasks and Notes from
+Plugins. Use the [VPS guide](docs/VPS-INSTALL.md) for a separate installation.
 
-```bash
-docker compose -f infra/docker-compose.yml exec core .venv/bin/python core/scripts/invite.py ИМЯ
+**Upgrading from Authentik** requires a verified backup and a unique username
+per account ignoring case. Migration 0005 keeps accounts. Issue an invite for
+each existing account without a password. Rolling back that migration removes
+local password hashes. Test upgrades on a copy first.
+
+## Native development on macOS
+
+An existing native installation needs Homebrew PostgreSQL 16, Redis, a
+configured cluster and credentials in `data/native/`, the workspace virtual
+environment, and `web/node_modules`. Keep the three checkouts side by side.
+Run `./run-native.sh start`, then open http://127.0.0.1:3080/.
+Use `./run-native.sh status` and `./run-native.sh stop` to manage the job.
+The launcher reads sibling Todo and Notes sources. The registry and installed
+manifests in `core/plugins/` still control plugin startup. Refresh the browser
+after editing plugin assets. Each deployment owns its own data.
+
+## Diagnostics and tests
+
+- GET `/api/health` checks PostgreSQL and Redis concurrently with a 1.5-second
+  timeout per check. HTTP 200 means both succeeded. HTTP 503 reports the failed
+  dependencies as false. It does not check every plugin or validate migrations.
+- Admins can use `/api/docs` and `/api/openapi.json`. The login form, invites,
+  refresh and logout are built in. MCP is available at `/mcp/`.
+- In a clean checkout run the commands below. Each workflow runs on pushes
+  and pull requests. The core workflow also tests pinned plugin installation.
+
+```sh
+uv sync --locked --package shtab-core
+source .venv/bin/activate
+python -m pytest -q --confcutdir=core/tests/unit core/tests/unit
+python -m pytest -q infra/tests
+ruff check core/src core/tests core/scripts core/migrations infra/scripts infra/tests
+pyright --pythonpath "$(which python)" core/src
+(cd web && npm ci && npm run build)
 ```
 
-Откройте ссылку, задайте пароль, затем создайте организацию. Форма входа во фронте пока заглушка: логин работает через API (`POST /api/auth/login`).
-
-[Swagger](http://localhost:3000/api/docs) (только для администраторов).
-
-## Тесты
-
-```bash
-uv run --package shtab-core pytest --confcutdir=core/tests/unit core/tests/unit
-```
+The integration suite resets a PostgreSQL database and flushes Redis DB 15.
+Use disposable instances only. Set SHTAB_TEST_DATABASE_URL to an asyncpg URL
+ending in /shtab_test and SHTAB_TEST_REDIS_URL to a Redis URL ending in /15.
+Then run `python -m pytest -q core/tests/test_core.py` as a separate process.
+See [CI](.github/workflows/ci.yml) for the full setup. Installed plugins extend
+the uv workspace, so refresh the committed lockfile from a clean core checkout.

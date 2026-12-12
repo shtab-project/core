@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Shtab backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=true
+Unit=shtab-backup.service
+
+[Install]
+WantedBy=timers.target

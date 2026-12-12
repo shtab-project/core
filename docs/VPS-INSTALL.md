@@ -30,7 +30,7 @@ sudo bash install.sh --host 203.0.113.10
 sudo docker compose --env-file infra/vps/.env -f infra/compose.vps.yml exec core .venv/bin/python core/scripts/invite.py ИМЯ
 ```
 
-Откройте ссылку, задайте пароль. Форма входа во фронте пока заглушка: вход работает через API.
+Open the one-time link privately, set a password and sign in at `/login`.
 
 После входа задайте название организации. В настройках первого пользователя появятся права администратора.
 Плагины уже установлены и появятся в меню после завершения настройки организации.
@@ -84,3 +84,5 @@ sudo docker compose --env-file infra/vps/.env -f infra/compose.vps.yml down
 Для резервной копии сохраните дамп PostgreSQL и весь `infra/vps`.
 Перед обновлениями делайте резервную копию. Текущий установщик предназначен для новой установки
 и повторного запуска той же версии.
+
+See [backup scheduling and recovery](BACKUPS.md) before upgrading.

@@ -33,6 +33,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: '3.14'
+      - run: for file in infra/scripts/*.sh run-native.sh install.sh update-local.sh; do bash -n "$file"; done
       - run: uv sync --locked --package shtab-core
       - name: Check Python and run isolated suites
         run: |

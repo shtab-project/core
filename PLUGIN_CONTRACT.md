@@ -72,7 +72,6 @@ Python-пакет должен быть установлен в окружени
 - Данные плагина имеют собственные модели и миграции. Таблицы ядра напрямую
   не изменяем. Репозитории не вызывают `flush/commit/rollback/close`;
   транзакцией управляет UoW по команде сервиса.
-- Конкретное хранилище задач и права доступа согласуем перед реализацией.
 
 ## Интерфейс
 
@@ -152,3 +151,17 @@ List your active tokens with `GET /api/me/mcp-tokens`. When an admin disables a 
 revokes all their browser sessions and MCP tokens. Verify the user with
 `require_mcp_user_id()`; the token verifier already rejects disabled users.
 Плагин заметок предоставляет `notes_list`, `notes_get` и `notes_create`.
+
+## Release checks
+
+Core 0.2.0 loads trusted packages in one process. A catalog entry pins the
+Git tag and commit and must match the plugin manifest, including its MCP entry
+point. Catalog installation runs migrations for the configured module. On
+restart the loader reads the installed manifest and the database registration.
+The plugins share the core PostgreSQL database and have separate migration
+histories. To update a release, run the plugin checks, publish a new immutable
+tag and update both the manifest and commit in the core catalog.
+
+Todo exposes `todo_list`, `todo_get`, `todo_create` and `todo_set_status`.
+Notes exposes `notes_list`, `notes_get` and `notes_create`.
+See [operations](infra/README.md) and [recovery](docs/BACKUPS.md).
